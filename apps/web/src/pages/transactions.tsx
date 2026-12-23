@@ -1,0 +1,82 @@
+import { TransactionType } from "@gf/shared";
+import { Plus, Search } from "lucide-react";
+import { useState } from "react";
+import { MonthPicker } from "@/components/month-picker";
+import { TransactionList } from "@/components/transaction-list";
+import { Button } from "@/components/ui/button";
+import { EmptyState, PageHeader, RowsSkeleton } from "@/components/ui/page";
+import { Segmented } from "@/components/ui/segmented";
+import { useWallet, useWalletData } from "@/components/wallet-layout";
+import { currentMonth } from "@/lib/date";
+import { sumSigned } from "@/lib/finance";
+import { formatMoney } from "@/lib/money";
+
+const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+export function TransactionsPage() {
+  const { canEdit, openTransaction } = useWallet();
+  const data = useWalletData();
+  const [month, setMonth] = useState(currentMonth);
+  const [type, setType] = useState<"ALL" | TransactionType>("ALL");
+  const [search, setSearch] = useState("");
+
+  const names = new Map(data?.categories.map((category) => [category.id, category.name]));
+  const query = plain(search.trim());
+  const rows = (data?.transactions ?? []).filter(
+    (row) =>
+      row.occurredAt.startsWith(month) &&
+      (type === "ALL" || row.type === type) &&
+      (!query || plain(`${row.description} ${names.get(row.categoryId ?? "") ?? ""}`).includes(query))
+  );
+
+  return (
+    <>
+      <PageHeader title="Lançamentos">
+        <MonthPicker month={month} onChange={setMonth} />
+        {canEdit && (
+          <Button className="hidden lg:inline-flex" onClick={() => openTransaction()}>
+            <Plus className="h-4 w-4" aria-hidden />
+            Novo lançamento
+          </Button>
+        )}
+      </PageHeader>
+      <div className="mt-4 grid gap-3 md:grid-cols-[1fr_20rem]">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-muted" aria-hidden />
+          <input type="search" aria-label="Buscar por descrição ou categoria" placeholder="Buscar por descrição ou categoria" className="field pl-10" value={search} onChange={(event) => setSearch(event.target.value)} />
+        </div>
+        <Segmented
+          label="Tipo"
+          value={type}
+          onChange={setType}
+          options={[
+            { value: "ALL", label: "Todos" },
+            { value: TransactionType.EXPENSE, label: "Gastos" },
+            { value: TransactionType.INCOME, label: "Receitas" }
+          ]}
+        />
+      </div>
+      <div className="panel mt-4 overflow-hidden pb-1">
+        {!data ? (
+          <RowsSkeleton rows={8} />
+        ) : rows.length ? (
+          <>
+            <p className="flex justify-between gap-4 border-b border-line px-4 py-3 sm:px-5" aria-live="polite">
+              <span className="text-muted">{rows.length === 1 ? "1 lançamento" : `${rows.length} lançamentos`}</span>
+              <strong>{formatMoney(sumSigned(rows))}</strong>
+            </p>
+            <TransactionList rows={rows} categories={data.categories} />
+          </>
+        ) : type !== "ALL" || query ? (
+          <EmptyState title="Nada encontrado" action={<Button variant="outline" onClick={() => { setType("ALL"); setSearch(""); }}>Limpar busca</Button>}>
+            Nenhum lançamento deste mês combina com a busca.
+          </EmptyState>
+        ) : (
+          <EmptyState title="Nada lançado neste mês" action={canEdit && <Button onClick={() => openTransaction()}>Fazer um lançamento</Button>}>
+            Use as setas ao lado do mês para ver outros.
+          </EmptyState>
+        )}
+      </div>
+    </>
+  );
+}

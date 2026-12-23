@@ -1,26 +1,20 @@
 import "@testing-library/jest-dom/vitest";
+import "fake-indexeddb/auto";
 import { cleanup } from "@testing-library/react";
-import { createElement } from "react";
-import { afterAll, afterEach, beforeAll, vi } from "vitest";
-import { server } from "./mocks/server";
+import { afterEach } from "vitest";
 
-vi.mock("next/image", () => ({
-  default: (props: Record<string, unknown>) => {
-    const { src, alt, unoptimized, priority, ...rest } = props;
-    const imageSrc = typeof src === "string" ? src : (src as { src?: string } | undefined)?.src ?? "";
-    return createElement("img", { src: imageSrc, alt, ...rest });
-  }
-}));
+// O jsdom nao implementa a abertura do <dialog>.
+HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
+  this.open = false;
+  this.dispatchEvent(new Event("close"));
+};
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 
-beforeAll(() => {
-  server.listen({ onUnhandledRequest: "error" });
-});
-
-afterEach(() => {
-  cleanup();
-  server.resetHandlers();
-});
-
-afterAll(() => {
-  server.close();
-});
+afterEach(cleanup);

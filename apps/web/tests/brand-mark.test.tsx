@@ -7,6 +7,6 @@ describe("BrandMark", () => {
     render(<BrandMark />);
 
     const image = screen.getByRole("img", { name: /uniconta/i });
-    expect(image).toHaveAttribute("src", "/icons/logo%20principal.png");
+    expect(image).toHaveAttribute("src", "/icons/mark.svg");
   });
 });

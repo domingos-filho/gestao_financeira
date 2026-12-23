@@ -115,3 +115,19 @@ export function isRecurringExpenseActiveForMonth(params: {
   }
   return compareMonthKeys(archivedMonth, params.monthKey) > 0;
 }
+
+/**
+ * Id deterministico da ocorrencia mensal de um gasto recorrente. Dois aparelhos que
+ * geram a mesma ocorrencia offline chegam ao mesmo id, entao o sync nao duplica o lancamento.
+ */
+export function buildRecurringTransactionId(recurringExpenseId: string, monthKey: string) {
+  const parsed = parseMonthKey(monthKey);
+  if (!parsed) {
+    throw new Error("monthKey must be a valid month");
+  }
+  const head = recurringExpenseId.slice(0, -12);
+  const tail = recurringExpenseId.slice(-12);
+  const mask = BigInt(parsed.year * 100 + parsed.month);
+  const mixed = (BigInt(`0x${tail}`) ^ mask).toString(16).padStart(12, "0");
+  return `${head}${mixed}`.toLowerCase();
+}

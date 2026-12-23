@@ -1,518 +1,142 @@
-"use client";
-
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import type { LucideIcon } from "lucide-react";
-import {
-  ArrowLeftRight,
-  BarChart3,
-  HandCoins,
-  LayoutDashboard,
-  Menu,
-  RefreshCw,
-  Tags,
-  UsersRound,
-  Wallet,
-  WalletCards,
-  X
-} from "lucide-react";
-import { useAuth } from "@/lib/auth";
-import { syncCategories } from "@/lib/categories";
-import { syncDebts } from "@/lib/debts";
-import { getDeviceId } from "@/lib/device";
-import { useSyncEngine } from "@/lib/sync-engine";
-import { ensureCurrentMonthRecurringTransactions, syncNow } from "@/lib/sync";
-import { isRouteActive } from "@/lib/navigation";
+import { ChevronDown, Plus, Settings } from "lucide-react";
+import type { ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import type { WalletLocal } from "@/lib/db";
+import { isRouteActive, lastWallet, walletNav, type NavItem } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { BrandMark } from "@/components/brand-logo";
-import { SyncIndicator } from "@/components/sync-indicator";
-import { Button } from "@/components/ui/button";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { useWallets } from "@/lib/wallets";
+import { BrandMark } from "./brand-logo";
+import { ThemeButton } from "./theme-toggle";
 
-type NavItem = {
-  label: string;
-  icon: LucideIcon;
-  href?: (walletId?: string) => string | undefined;
-  disabled?: boolean;
-  adminOnly?: boolean;
-};
+type LinkProps = NavItem & { active: boolean; attention?: boolean };
 
-type ResolvedNavItem = Omit<NavItem, "href"> & { href: string; active: boolean };
+const Dot = () => <span role="img" aria-label="precisa de atenção" className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-bar-over" />;
 
-function renderNavIcon(item: Pick<NavItem, "icon">, className: string) {
-  const Icon = item.icon;
-  return <Icon className={className} strokeWidth={1.75} aria-hidden="true" />;
+function RailLink({ href, label, Icon, active, attention }: LinkProps) {
+  return (
+    <Link
+      to={href}
+      aria-current={active ? "page" : undefined}
+      className={cn("flex h-11 items-center gap-3 rounded px-3 transition-colors duration-150", active ? "bg-action-soft font-bold text-action" : "text-muted hover:bg-well hover:text-ink")}
+    >
+      <span className="relative">
+        <Icon className="h-5 w-5" aria-hidden />
+        {attention && <Dot />}
+      </span>
+      {label}
+    </Link>
+  );
 }
 
-const navItems: NavItem[] = [
-  {
-    label: "Home",
-    icon: WalletCards,
-    href: () => "/wallets"
-  },
-  {
-    label: "Dashboard",
-    icon: LayoutDashboard,
-    href: (walletId) => (walletId ? `/wallets/${walletId}` : undefined)
-  },
-  {
-    label: "Gestao de carteiras",
-    icon: Wallet,
-    href: () => "/wallets/manage",
-    adminOnly: true
-  },
-  {
-    label: "Usuarios",
-    icon: UsersRound,
-    href: () => "/users",
-    adminOnly: true
-  },
-  {
-    label: "Transacoes",
-    icon: ArrowLeftRight,
-    href: (walletId) => (walletId ? `/wallets/${walletId}/transactions` : undefined)
-  },
-  {
-    label: "Dividas",
-    icon: HandCoins,
-    href: (walletId) => (walletId ? `/wallets/${walletId}/debts` : undefined)
-  },
-  {
-    label: "Categorias",
-    icon: Tags,
-    href: (walletId) => (walletId ? `/wallets/${walletId}/categories` : undefined)
-  },
-  {
-    label: "Relatorios",
-    icon: BarChart3,
-    href: (walletId) => (walletId ? `/wallets/${walletId}/reports` : undefined)
-  }
-];
-
-type AppShellProps = {
-  children: React.ReactNode;
-  walletId?: string;
-  syncWalletIds?: string[];
-};
-
-export function AppShell({ children, walletId, syncWalletIds }: AppShellProps) {
-  const pathname = usePathname();
-  const { user, authFetch, logout } = useAuth();
-  const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
-  const adminEmail = process.env.NEXT_PUBLIC_ADMIN_EMAIL || "fadomingosf@gmail.com";
-  const isAdmin = user?.email?.toLowerCase() === adminEmail.toLowerCase();
-  const hideAdminItems = Boolean(walletId);
-  const syncEngine = useSyncEngine(walletId);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [syncActionRunning, setSyncActionRunning] = useState(false);
-  const syncActionRunningRef = useRef(false);
-  const userMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const handleOnline = () => setOnline(true);
-    const handleOffline = () => setOnline(false);
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!walletId || !user || !navigator.onLine) {
-      return;
-    }
-    syncCategories(walletId, authFetch).catch(() => null);
-    syncDebts(walletId, authFetch).catch(() => null);
-  }, [walletId, user, authFetch]);
-
-  const syncVisibleWallets = useCallback(async () => {
-    if (!user || !navigator.onLine) {
-      return;
-    }
-
-    const targets = syncWalletIds ?? [];
-    if (targets.length === 0) {
-      return;
-    }
-
-    for (const targetWalletId of targets) {
-      try {
-        await syncNow({
-          walletId: targetWalletId,
-          userId: user.id,
-          deviceId: getDeviceId(),
-          authFetch
-        });
-      } catch (error) {
-        console.error("Sync failed", {
-          walletId: targetWalletId,
-          error: error instanceof Error ? error.message : String(error)
-        });
-      }
-    }
-  }, [authFetch, syncWalletIds, user]);
-
-  useEffect(() => {
-    if (!walletId || !user) {
-      return;
-    }
-    ensureCurrentMonthRecurringTransactions({
-      walletId,
-      userId: user.id,
-      deviceId: getDeviceId()
-    }).catch(() => null);
-  }, [walletId, user]);
-
-  useEffect(() => {
-    setMobileMenuOpen(false);
-    setUserMenuOpen(false);
-  }, [pathname]);
-
-  useEffect(() => {
-    if (typeof document === "undefined") {
-      return;
-    }
-    document.body.style.overflow = mobileMenuOpen ? "hidden" : "";
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [mobileMenuOpen]);
-
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setMobileMenuOpen(false);
-      }
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [mobileMenuOpen]);
-
-  useEffect(() => {
-    if (!userMenuOpen) return;
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setUserMenuOpen(false);
-      }
-    };
-    const handleClick = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (userMenuRef.current && target && !userMenuRef.current.contains(target)) {
-        setUserMenuOpen(false);
-      }
-    };
-    window.addEventListener("keydown", handleKey);
-    document.addEventListener("mousedown", handleClick);
-    return () => {
-      window.removeEventListener("keydown", handleKey);
-      document.removeEventListener("mousedown", handleClick);
-    };
-  }, [userMenuOpen]);
-
-  const nav = useMemo<ResolvedNavItem[]>(
-    () =>
-      navItems
-        .filter((item) => {
-          if (item.adminOnly && hideAdminItems) {
-            return false;
-          }
-          return !item.adminOnly || isAdmin;
-        })
-        .map((item) => {
-          const href = item.href ? item.href(walletId) : undefined;
-          if (!href || item.disabled) {
-            return null;
-          }
-          const active = isRouteActive(pathname, href);
-          return { ...item, href, active };
-        })
-        .filter((item): item is ResolvedNavItem => item !== null),
-    [walletId, pathname, isAdmin, hideAdminItems]
+function TabLink({ href, label, Icon, active, attention }: LinkProps) {
+  return (
+    <Link
+      to={href}
+      aria-current={active ? "page" : undefined}
+      className={cn("flex min-w-0 flex-1 flex-col items-center justify-center gap-1 pb-1.5 pt-2.5 text-[0.75rem] leading-none", active ? "font-bold text-action" : "text-muted")}
+    >
+      <span className="relative">
+        <Icon className="h-6 w-6" strokeWidth={active ? 2.25 : 1.75} aria-hidden />
+        {attention && <Dot />}
+      </span>
+      {label}
+    </Link>
   );
-  const mobileQuickNav = nav.slice(0, 3);
+}
 
-  const displayName = user?.name?.trim() || "Usuario";
-  const initials = (displayName[0] ?? "U").toUpperCase();
-  const syncDisabled = !user || (!walletId && (syncWalletIds?.length ?? 0) === 0);
-  const syncAction = walletId ? syncEngine.runSync : syncVisibleWallets;
-  const isSyncing = syncEngine.status === "syncing" || syncActionRunning;
-  const handleSync = useCallback(async () => {
-    if (syncDisabled || isSyncing || syncActionRunningRef.current) {
-      return;
-    }
-
-    syncActionRunningRef.current = true;
-    setSyncActionRunning(true);
-    try {
-      await syncAction();
-    } finally {
-      syncActionRunningRef.current = false;
-      setSyncActionRunning(false);
-    }
-  }, [isSyncing, syncAction, syncDisabled]);
-  const footerStatus = walletId ? (
-    <SyncIndicator
-      status={syncEngine.status}
-      lastSyncAt={syncEngine.lastSyncAt}
-      lastSyncResult={syncEngine.lastSyncResult}
-      runSync={handleSync}
-      compact
-    />
-  ) : (
-    <>
-      <span
-        className={`h-2 w-2 rounded-full ${
-          online ? "bg-[var(--color-success)]" : "bg-[var(--color-warning)]"
-        }`}
-      />
-      {online ? "Online" : "Offline"}
-    </>
+function WalletSwitcher({ wallet, className }: { wallet: WalletLocal; className?: string }) {
+  const { wallets } = useWallets();
+  const navigate = useNavigate();
+  if (wallets.length < 2) return <p className={cn("truncate text-base font-bold", className)}>{wallet.name}</p>;
+  return (
+    <div className={cn("relative", className)}>
+      <select
+        aria-label="Trocar de carteira"
+        value={wallet.id}
+        onChange={(event) => navigate(`/wallets/${event.target.value}`)}
+        className="h-11 max-w-full appearance-none truncate [field-sizing:content] lg:w-full rounded bg-transparent pl-2 pr-8 text-base font-bold hover:bg-well"
+      >
+        {wallets.map((entry) => (
+          <option key={entry.id} value={entry.id}>
+            {entry.name}
+          </option>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-2 top-3.5 h-4 w-4 text-muted" aria-hidden />
+    </div>
   );
+}
+
+type AppShellProps = { wallet?: WalletLocal; syncStatus?: ReactNode; syncNotice?: ReactNode; onCreate?: () => void; goalsNeedAttention?: boolean; children: ReactNode };
+
+export function AppShell({ wallet: opened, syncStatus, syncNotice, onCreate, goalsNeedAttention, children }: AppShellProps) {
+  const { pathname } = useLocation();
+  const { wallets } = useWallets();
+  // Em Ajustes nao ha carteira aberta, mas o menu continua levando de volta para a ultima.
+  const wallet = opened ?? wallets.find((entry) => entry.id === lastWallet());
+  const items = wallet ? walletNav(wallet.id).map((item) => ({ ...item, active: isRouteActive(pathname, item.href), attention: item.label === "Metas" && goalsNeedAttention })) : [];
+  const settings = { href: "/settings", label: "Ajustes", Icon: Settings, active: pathname === "/settings" };
 
   return (
-    <div className="min-h-screen bg-background text-foreground overflow-x-hidden md:h-screen md:overflow-hidden">
-      <div className="flex min-h-screen md:h-screen md:min-h-0">
-        <aside className="hidden w-72 flex-col border-r border-border/70 bg-card/85 px-4 py-5 shadow-[8px_0_30px_rgba(15,23,42,0.04)] backdrop-blur-xl md:flex md:h-full md:min-h-0">
-          <Link
-            href="/wallets"
-            className="flex items-center gap-3 rounded-3xl border border-border/70 bg-muted/40 px-3 py-2 text-lg font-semibold text-primary shadow-sm transition hover:bg-muted/70"
-          >
-            <BrandMark className="h-10 w-auto" />
-            <span className="sr-only">UniConta</span>
+    <div className="min-h-dvh lg:pl-60">
+      <a href="#conteudo" className="sr-only z-50 rounded bg-action px-4 py-3 font-bold text-action-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
+        Ir para o conteúdo
+      </a>
+
+      <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 flex-col border-r border-line px-3 py-5 lg:flex">
+        <div className="flex items-center justify-between pl-2">
+          <Link to="/" className="rounded">
+            <BrandMark />
           </Link>
-
-          <nav className="mt-8 flex flex-1 flex-col gap-1 text-sm">
-            {nav.map((item) => {
-              const iconElement = renderNavIcon(item, "h-7 w-7 shrink-0");
-
-              return (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  aria-current={item.active ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-3 rounded-2xl px-3 py-3 transition",
-                    item.active
-                      ? "border border-primary/20 bg-[linear-gradient(135deg,rgba(95,141,255,0.18),rgba(239,111,125,0.12))] text-foreground shadow-[0_10px_25px_rgba(79,162,255,0.12)] ring-1 ring-primary/10"
-                      : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
-                  )}
-                >
-                  {iconElement}
-                  {item.label}
-                </Link>
-              );
-            })}
-
-            <button
-              type="button"
-              onClick={() => {
-                void handleSync();
-              }}
-              disabled={syncDisabled || isSyncing}
-              className={cn(
-                "mt-2 flex items-center gap-3 rounded-2xl px-3 py-3 text-left text-muted-foreground transition hover:bg-muted/70 hover:text-foreground",
-                syncDisabled || isSyncing ? "cursor-not-allowed opacity-60 hover:bg-transparent hover:text-muted-foreground" : ""
-              )}
-            >
-              <RefreshCw className={cn("h-6 w-6", isSyncing && "animate-spin")} />
-              Sincronizar
-            </button>
-          </nav>
-
-          <div className="mt-auto rounded-2xl border border-border/70 bg-muted/40 px-3 py-3 text-xs text-muted-foreground">
-            <div className="flex items-center gap-2">{footerStatus}</div>
-          </div>
-        </aside>
-
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="relative z-40 flex items-center justify-between border-b border-border/70 bg-card/80 px-4 py-4 backdrop-blur-xl md:px-6">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-border/70 bg-muted/60 text-foreground shadow-sm transition hover:bg-muted/80 md:hidden"
-                aria-label="Abrir menu"
-                onClick={() => setMobileMenuOpen(true)}
-              >
-                <Menu className="h-5 w-5" />
-              </button>
-              <BrandMark className="h-10 w-auto md:h-11" />
-              <span className="sr-only">UniConta</span>
-            </div>
-            <div className="flex items-center gap-4 text-sm text-muted-foreground">
-              <ThemeToggle />
-              <div className="relative z-50" ref={userMenuRef}>
-                <button
-                  type="button"
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[linear-gradient(135deg,#4fa2ff,#e96878)] text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
-                  aria-haspopup="menu"
-                  aria-expanded={userMenuOpen}
-                  aria-label="Abrir menu do usuario"
-                  onClick={() => setUserMenuOpen((prev) => !prev)}
-                >
-                  {initials}
-                </button>
-                <div
-                  className={cn(
-                    "absolute right-0 mt-3 w-48 origin-top-right rounded-xl border border-border bg-card p-3 text-sm shadow-lg transition z-50",
-                    userMenuOpen ? "scale-100 opacity-100" : "pointer-events-none scale-95 opacity-0"
-                  )}
-                >
-                  <p className="truncate text-sm font-semibold text-foreground">{displayName}</p>
-                  <Button variant="outline" size="sm" onClick={logout} className="mt-3 w-full">
-                    Sair
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </header>
-
-          <main className="flex-1 bg-background px-4 py-6 pb-28 md:min-h-0 md:overflow-y-auto md:px-6 md:py-8 md:pb-8">
-            <div className="mx-auto w-full max-w-6xl min-w-0">{children}</div>
-          </main>
+          <ThemeButton />
         </div>
-      </div>
-
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border/70 bg-card/90 shadow-[0_-12px_30px_rgba(15,23,42,0.08)] backdrop-blur-xl md:hidden">
-        <div className="grid grid-cols-5 gap-1 px-3 py-2">
-          {mobileQuickNav.map((item) => (
-            <Link
-              key={item.label}
-              href={item.href}
-              className={cn(
-                "flex min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-[10px] font-semibold transition",
-                item.active
-                  ? "border border-primary/20 bg-[linear-gradient(135deg,rgba(95,141,255,0.18),rgba(239,111,125,0.12))] text-foreground shadow-[0_10px_25px_rgba(79,162,255,0.12)] ring-1 ring-primary/10"
-                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-              )}
-            >
-              {renderNavIcon(item, "h-5 w-5 shrink-0")}
-              <span className="w-full truncate text-center leading-none">{item.label}</span>
-            </Link>
+        {wallet && <WalletSwitcher wallet={wallet} className="mt-6 px-1" />}
+        <nav aria-label="Principal" className="mt-3 grid gap-1">
+          {items.map((item) => (
+            <RailLink key={item.href} {...item} />
           ))}
+        </nav>
+        <nav aria-label="Conta" className="mt-auto">
+          <RailLink {...settings} />
+        </nav>
+        {syncStatus && <div className="mt-3 border-t border-line px-3 pt-3 text-muted">{syncStatus}</div>}
+      </aside>
 
-          <button
-            type="button"
-            onClick={() => {
-              void handleSync();
-            }}
-            disabled={syncDisabled || isSyncing}
-            className={cn(
-              "flex min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-[10px] font-semibold transition",
-              syncDisabled || isSyncing
-                ? "cursor-not-allowed text-muted-foreground/40"
-                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-            )}
-          >
-            <RefreshCw className={cn("h-5 w-5", isSyncing && "animate-spin")} />
-            <span className="w-full truncate text-center leading-none">Sincronizar</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-[10px] font-semibold text-muted-foreground transition hover:bg-muted/70 hover:text-foreground"
-          >
-            <Menu className="h-5 w-5" />
-            <span className="w-full truncate text-center leading-none">Mais</span>
-          </button>
+      <header className="sticky top-0 z-20 bg-ground pt-[env(safe-area-inset-top)] lg:hidden">
+        <div className="flex h-14 items-center gap-2 pl-4 pr-1.5">
+          <Link to="/" className="rounded">
+            <BrandMark wordmark={!wallet} />
+          </Link>
+          {wallet && <WalletSwitcher wallet={wallet} className="min-w-0" />}
+          <div className="ml-auto flex">
+            <ThemeButton />
+            <Link to="/settings" aria-label="Ajustes" className="grid h-11 w-11 place-items-center rounded hover:bg-well">
+              <Settings className="h-5 w-5" aria-hidden />
+            </Link>
+          </div>
         </div>
-      </div>
+        {syncNotice}
+      </header>
 
-      <div
-        className={cn(
-          "fixed inset-0 z-50 flex flex-col bg-background/60 backdrop-blur-xl transition-opacity duration-300 md:hidden",
-          mobileMenuOpen ? "opacity-100" : "pointer-events-none opacity-0"
-        )}
-        aria-hidden={!mobileMenuOpen}
-        onClick={() => setMobileMenuOpen(false)}
-      >
-        <div
-          className={cn(
-            "mt-auto max-h-[86vh] w-full rounded-t-[2rem] border border-border/70 bg-card/95 px-4 pb-4 pt-3 shadow-2xl transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
-            mobileMenuOpen ? "translate-y-0 opacity-100" : "translate-y-full opacity-0"
-          )}
-          role="dialog"
-          aria-modal="true"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-border/70" />
-          <div className="flex items-center justify-between px-1 pb-4">
-            <div className="flex items-center gap-3">
-              <BrandMark className="h-9 w-auto" />
-              <span className="text-base font-semibold text-foreground">Menu</span>
-            </div>
-            <button
-              type="button"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-border/70 bg-muted/60 text-foreground transition hover:bg-muted/80"
-              aria-label="Fechar menu"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              <X className="h-5 w-5" />
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-[60rem] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-3 outline-none sm:px-6 lg:px-10 lg:pb-12 lg:pt-8">
+        {children}
+      </main>
+
+      {wallet && (
+        <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-sheet px-1 pb-[env(safe-area-inset-bottom)] lg:hidden">
+          {items.slice(0, 2).map((item) => (
+            <TabLink key={item.href} {...item} />
+          ))}
+          {onCreate && (
+            <button type="button" onClick={onCreate} aria-label="Novo lançamento" className="mx-1 my-1.5 grid h-12 w-14 shrink-0 place-items-center rounded-lg bg-action text-action-ink transition-transform duration-150 active:scale-95">
+              <Plus className="h-6 w-6" aria-hidden />
             </button>
-          </div>
-
-          <nav className="max-h-[52vh] overflow-y-auto pr-1">
-            <div className="grid gap-2">
-              {nav.map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  aria-current={item.active ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-4 rounded-2xl border border-transparent px-4 py-3 text-base font-semibold transition",
-                    item.active
-                      ? "border-primary/20 bg-[linear-gradient(135deg,rgba(95,141,255,0.18),rgba(239,111,125,0.12))] text-foreground shadow-[0_10px_25px_rgba(79,162,255,0.12)] ring-1 ring-primary/10"
-                      : "bg-muted/35 text-muted-foreground hover:border-border/70 hover:bg-muted/70 hover:text-foreground"
-                  )}
-                >
-                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-background/80">
-                    {renderNavIcon(item, "h-6 w-6 shrink-0")}
-                  </span>
-                  <span className="flex-1">{item.label}</span>
-                  <span
-                    className={cn(
-                      "text-xs uppercase tracking-[0.2em]",
-                      item.active ? "text-primary" : "text-muted-foreground/60"
-                    )}
-                  >
-                    {item.active ? "Atual" : ""}
-                  </span>
-                </Link>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => {
-                  void handleSync();
-                  setMobileMenuOpen(false);
-                }}
-                disabled={syncDisabled || isSyncing}
-                className={cn(
-                  "mt-2 flex items-center gap-4 rounded-2xl px-4 py-3 text-base font-semibold transition",
-                  syncDisabled || isSyncing
-                    ? "cursor-not-allowed text-muted-foreground/40"
-                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-                )}
-              >
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-background/80">
-                  <RefreshCw className={cn("h-6 w-6", isSyncing && "animate-spin")} />
-                </span>
-                <span className="flex-1">Sincronizar</span>
-              </button>
-            </div>
-          </nav>
-
-          <div className="mt-4 rounded-2xl border border-border/70 bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
-            <div className="flex items-center gap-2">{footerStatus}</div>
-          </div>
-        </div>
-      </div>
+          )}
+          {items.slice(2).map((item) => (
+            <TabLink key={item.href} {...item} />
+          ))}
+        </nav>
+      )}
     </div>
   );
 }
