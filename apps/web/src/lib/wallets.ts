@@ -1,144 +1,52 @@
-"use client";
+import { WalletRole, type WalletEntryDto } from "@gf/shared";
+import { useLiveQuery } from "dexie-react-hooks";
+import { useEffect, useMemo, useState } from "react";
+import { api, errorMessage } from "./api";
+import { db } from "./db";
 
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { WalletRole } from "@gf/shared";
-import { useAuth } from "@/lib/auth";
-import { db, safeDexie } from "@/lib/db";
-
-export type WalletAccount = { id: string; name: string };
-export type WalletSummary = { id: string; name: string; accounts?: WalletAccount[]; membersCount?: number };
-export type WalletEntry = { role: WalletRole; wallet: WalletSummary };
-
-function isOnline() {
-  return typeof navigator === "undefined" ? true : navigator.onLine;
-}
-
-async function persistWallets(userId: string, entries: WalletEntry[]) {
-  if (!userId || entries.length === 0) {
-    return;
-  }
-
-  const now = new Date().toISOString();
-  const wallets = entries.map((entry) => ({
-    id: entry.wallet.id,
-    userId,
-    name: entry.wallet.name,
-    role: entry.role,
-    membersCount: entry.wallet.membersCount ?? entry.wallet.accounts?.length ?? null,
-    updatedAt: now
-  }));
-
-  const accounts = entries.flatMap((entry) =>
-    (entry.wallet.accounts ?? [])
-      .filter((account) => account && account.id && account.name)
-      .map((account) => ({
-        id: account.id,
-        userId,
-        walletId: entry.wallet.id,
-        name: account.name,
-        updatedAt: now
-      }))
-  );
-
-  await db.transaction("rw", db.wallets_local, db.accounts_local, async () => {
-    await db.wallets_local.where("userId").equals(userId).delete();
-    await db.accounts_local.where("userId").equals(userId).delete();
-    await db.wallets_local.bulkPut(wallets);
-    if (accounts.length > 0) {
-      await db.accounts_local.bulkPut(accounts);
-    }
+export async function refreshWallets() {
+  const entries = await api<WalletEntryDto[]>("/wallets");
+  await db.transaction("rw", db.wallets, async () => {
+    await db.wallets.clear();
+    await db.wallets.bulkPut(entries.map((entry) => ({ ...entry.wallet, role: entry.role })));
   });
+  return entries.map((entry) => entry.wallet.id);
 }
 
-async function readCachedWallets(userId: string) {
-  if (!userId) {
-    return [];
-  }
+/** Le do aparelho e atualiza pela rede ao abrir. `loading` so e verdade sem nenhum dado local. */
+export function useWallets({ refresh = false } = {}) {
+  const rows = useLiveQuery(() => db.wallets.toArray(), []);
+  const [checking, setChecking] = useState(refresh);
+  const [fetched, setFetched] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const [wallets, accounts] = await Promise.all([
-    safeDexie(() => db.wallets_local.where("userId").equals(userId).toArray(), []),
-    safeDexie(() => db.accounts_local.where("userId").equals(userId).toArray(), [])
-  ]);
+  useEffect(() => {
+    if (!refresh) return;
+    let active = true;
+    refreshWallets()
+      .then((ids) => {
+        if (!active) return;
+        setError(null);
+        setFetched(ids);
+      })
+      .catch((reason: unknown) => {
+        if (!active) return;
+        setError(errorMessage(reason));
+        setChecking(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [refresh]);
 
-  if (wallets.length === 0) {
-    return [];
-  }
+  // A leitura do banco local chega um instante depois da rede. So conclui quando as duas concordam,
+  // senao uma carteira recem-baixada pareceria sem acesso.
+  useEffect(() => {
+    if (fetched && rows && fetched.every((id) => rows.some((row) => row.id === id))) setChecking(false);
+  }, [fetched, rows]);
 
-  const accountsByWallet = new Map<string, WalletAccount[]>();
-  for (const account of accounts) {
-    if (!account.walletId || !account.id || !account.name) {
-      continue;
-    }
-    const list = accountsByWallet.get(account.walletId) ?? [];
-    list.push({ id: account.id, name: account.name });
-    accountsByWallet.set(account.walletId, list);
-  }
-
-  return wallets.map((wallet) => ({
-    role: wallet.role,
-    wallet: {
-      id: wallet.id,
-      name: wallet.name,
-      accounts: accountsByWallet.get(wallet.id) ?? [],
-      membersCount: wallet.membersCount ?? undefined
-    }
-  }));
+  const wallets = useMemo(() => [...(rows ?? [])].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")), [rows]);
+  return { wallets, loading: rows === undefined || (checking && rows.length === 0), checking, error };
 }
 
-async function fetchWallets(authFetch: (path: string, options?: RequestInit) => Promise<Response>) {
-  const res = await authFetch("/wallets");
-  if (!res.ok) {
-    throw new Error("Failed to load wallets");
-  }
-  return (await res.json()) as WalletEntry[];
-}
-
-export function useWallets() {
-  const { authFetch, user } = useAuth();
-  const userId = user?.id ?? null;
-  return useQuery({
-    queryKey: ["wallets", userId],
-    queryFn: async () => {
-      if (!userId) {
-        return [];
-      }
-
-      if (!isOnline()) {
-        return readCachedWallets(userId);
-      }
-      try {
-        const entries = await fetchWallets(authFetch);
-        await persistWallets(userId, entries);
-        return entries;
-      } catch (error) {
-        const cached = await readCachedWallets(userId);
-        if (cached.length > 0) {
-          return cached;
-        }
-        throw error;
-      }
-    },
-    enabled: Boolean(userId)
-  });
-}
-
-export function useWalletAccounts(walletId: string) {
-  const walletsQuery = useWallets();
-  const accounts = useMemo(() => {
-    const wallet = walletsQuery.data?.find((entry) => entry.wallet.id === walletId)?.wallet;
-    return wallet?.accounts ?? [];
-  }, [walletId, walletsQuery.data]);
-
-  return { accounts, isLoading: walletsQuery.isLoading, error: walletsQuery.error };
-}
-
-export function useWalletRole(walletId: string) {
-  const walletsQuery = useWallets();
-  const role = useMemo(() => {
-    const entry = walletsQuery.data?.find((item) => item.wallet.id === walletId);
-    return entry?.role ?? null;
-  }, [walletId, walletsQuery.data]);
-
-  return { role, isLoading: walletsQuery.isLoading, error: walletsQuery.error };
-}
+export const canEditWallet = (role: WalletRole) => role !== WalletRole.VIEWER;

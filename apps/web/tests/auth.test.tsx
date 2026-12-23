@@ -2,164 +2,110 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider, useAuth } from "../src/lib/auth";
+import { api } from "../src/lib/api";
+import { db } from "../src/lib/db";
+import { failure, mockApi, row } from "./helpers";
 
-vi.mock("../src/lib/device", () => ({
-  getDeviceId: () => "device-1"
-}));
+const maria = { id: "user-1", email: "maria@example.com", name: "Maria", role: "MEMBER", defaultWalletId: "wallet-1" };
 
-function AuthHarness() {
-  const { login, refresh, user, accessToken, loading } = useAuth();
-
+function Harness() {
+  const { login, logout, user, loading, missingSetup } = useAuth();
   return (
     <div>
-      <div data-testid="status">{loading ? "loading" : user ? accessToken ?? "signed-in" : "signed-out"}</div>
-      <button type="button" onClick={() => login("maria@example.com", "secret123")}>
-        login
-      </button>
-      <button type="button" onClick={() => refresh()}>
-        refresh
-      </button>
+      <div data-testid="status">{missingSetup ? `setup:${missingSetup.join()}` : loading ? "loading" : (user?.name ?? "signed-out")}</div>
+      <button type="button" onClick={() => void login("maria@example.com", "uma frase longa")}>login</button>
+      <button type="button" onClick={() => void logout().catch(() => undefined)}>logout</button>
+      <button type="button" onClick={() => void api("/wallets").catch(() => undefined)}>call</button>
     </div>
   );
 }
 
+const start = () => render(<AuthProvider><Harness /></AuthProvider>);
+const status = (text: string) => waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent(text));
+
 describe("AuthProvider", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     window.localStorage.clear();
-    window.__GF_RUNTIME_CONFIG__ = { apiUrl: "/api" };
+    await db.transactions.clear();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("signs in and never keeps a token or password in the browser storage", async () => {
+    const fetchMock = mockApi({
+      "GET /auth/session": () => failure(401, "UNAUTHENTICATED"),
+      "POST /auth/login": () => ({ user: maria })
+    });
+    start();
+    await status("signed-out");
+    await userEvent.click(screen.getByText("login"));
+    await status("Maria");
+
+    expect(fetchMock.mock.calls[1]?.[1]?.credentials).toBe("same-origin");
+    const stored = JSON.stringify({ ...window.localStorage });
+    expect(stored).not.toMatch(/token|uma frase longa/i);
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-    window.localStorage.clear();
-    delete window.__GF_RUNTIME_CONFIG__;
+  it("restores the session from the HttpOnly cookie", async () => {
+    mockApi({ "GET /auth/session": () => ({ user: maria }) });
+    start();
+    await status("Maria");
   });
 
-  it("persists only the access token and user after login", async () => {
-    window.localStorage.setItem(
-      "gf.auth",
-      JSON.stringify({
-        user: {
-          id: "user-0",
-          email: "seed@example.com",
-          name: "Seed",
-          role: "MEMBER",
-          defaultWalletId: "wallet-0"
-        },
-        accessToken: "seed-access-token"
-      })
-    );
-
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      expect(url).toBe("/api/auth/login");
-      expect(init?.credentials).toBe("include");
-      expect(init?.body).toBe(JSON.stringify({
-        email: "maria@example.com",
-        password: "secret123",
-        deviceId: "device-1"
-      }));
-
-      return new Response(
-        JSON.stringify({
-          user: {
-            id: "user-1",
-            email: "maria@example.com",
-            name: "Maria",
-            role: "MEMBER",
-            defaultWalletId: "wallet-1"
-          },
-          accessToken: "access-token"
-        }),
-        { status: 201, headers: { "Content-Type": "application/json" } }
-      );
-    });
-    vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
-
-    const user = userEvent.setup();
-    render(
-      <AuthProvider>
-        <AuthHarness />
-      </AuthProvider>
-    );
-
-    await user.click(screen.getByRole("button", { name: "login" }));
-
-    await waitFor(() => {
-      expect(screen.getByTestId("status")).toHaveTextContent("access-token");
-    });
-
-    const stored = JSON.parse(window.localStorage.getItem("gf.auth") ?? "{}") as {
-      user?: unknown;
-      accessToken?: string;
-      refreshToken?: string;
-    };
-    expect(stored.accessToken).toBe("access-token");
-    expect(stored.user).toEqual({
-      id: "user-1",
-      email: "maria@example.com",
-      name: "Maria",
-      role: "MEMBER",
-      defaultWalletId: "wallet-1"
-    });
-    expect(stored.refreshToken).toBeUndefined();
+  it("keeps working offline with the last user of this device", async () => {
+    window.localStorage.setItem("uniconta.user", JSON.stringify(maria));
+    window.localStorage.setItem("uniconta.owner", maria.id);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    start();
+    await status("Maria");
   });
 
-  it("refreshes using the HttpOnly cookie without sending a refresh token in the body", async () => {
-    window.localStorage.setItem(
-      "gf.auth",
-      JSON.stringify({
-        user: {
-          id: "user-1",
-          email: "maria@example.com",
-          name: "Maria",
-          role: "MEMBER",
-          defaultWalletId: "wallet-1"
-        },
-        accessToken: "expired-access-token"
-      })
-    );
+  it("returns to login when the server says the session ended, keeping unsent data", async () => {
+    await db.transactions.put(row());
+    window.localStorage.setItem("uniconta.owner", maria.id);
+    mockApi({ "GET /auth/session": () => ({ user: maria }), "GET /wallets": () => failure(401, "UNAUTHENTICATED") });
+    start();
+    await status("Maria");
+    await userEvent.click(screen.getByText("call"));
+    await status("signed-out");
+    expect(await db.transactions.count()).toBe(1);
+  });
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      expect(url).toBe("/api/auth/refresh");
-      expect(init?.credentials).toBe("include");
-      expect(init?.body).toBe(JSON.stringify({ deviceId: "device-1" }));
+  it("erases the previous person's data when someone else signs in", async () => {
+    await db.transactions.put(row());
+    window.localStorage.setItem("uniconta.owner", "outra-pessoa");
+    mockApi({ "GET /auth/session": () => ({ user: maria }) });
+    start();
+    await status("Maria");
+    expect(await db.transactions.count()).toBe(0);
+  });
 
-      return new Response(
-        JSON.stringify({
-          user: {
-            id: "user-1",
-            email: "maria@example.com",
-            name: "Maria",
-            role: "MEMBER",
-            defaultWalletId: "wallet-1"
-          },
-          accessToken: "fresh-access-token"
-        }),
-        { status: 201, headers: { "Content-Type": "application/json" } }
-      );
+  it("erases local data on logout, but not when the server could not be reached", async () => {
+    await db.transactions.put(row());
+    window.localStorage.setItem("uniconta.owner", maria.id);
+    let online = false;
+    mockApi({
+      "GET /auth/session": () => ({ user: maria }),
+      "POST /auth/logout": () => {
+        if (!online) throw new TypeError("offline");
+        return new Response(null, { status: 204 });
+      }
     });
-    vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
+    start();
+    await status("Maria");
+    await userEvent.click(screen.getByText("logout"));
+    await status("Maria");
+    expect(await db.transactions.count()).toBe(1);
 
-    const user = userEvent.setup();
-    render(
-      <AuthProvider>
-        <AuthHarness />
-      </AuthProvider>
-    );
+    online = true;
+    await userEvent.click(screen.getByText("logout"));
+    await status("signed-out");
+    expect(await db.transactions.count()).toBe(0);
+    expect(window.localStorage.getItem("uniconta.user")).toBeNull();
+  });
 
-    await user.click(screen.getByRole("button", { name: "refresh" }));
-
-    await waitFor(() => {
-      expect(screen.getByTestId("status")).toHaveTextContent("fresh-access-token");
-    });
-
-    const stored = JSON.parse(window.localStorage.getItem("gf.auth") ?? "{}") as {
-      accessToken?: string;
-      refreshToken?: string;
-    };
-    expect(stored.accessToken).toBe("fresh-access-token");
-    expect(stored.refreshToken).toBeUndefined();
+  it("reports what is missing in the server setup", async () => {
+    mockApi({ "GET /auth/session": () => failure(503, "SETUP_REQUIRED", { missing: ["DB"] }) });
+    start();
+    await status("setup:DB");
   });
 });

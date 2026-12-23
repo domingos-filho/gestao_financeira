@@ -1,132 +1,86 @@
-"use client";
-
-import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, RefreshCw } from "lucide-react";
+import { AlertCircle, CheckCircle2, CloudOff, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { parseDate } from "@/lib/date";
 import type { SyncOutcome } from "@/lib/sync";
 import type { SyncStatus } from "@/lib/sync-engine";
-import { parseDate } from "@/lib/date";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+
+/** No celular a sincronizacao so aparece quando ha algo a dizer. */
+export function SyncNotice({ failed, pendingCount, runSync }: { failed: boolean; pendingCount: number; runSync: () => void }) {
+  const online = useOnline();
+  if (online && !failed) return null;
+  const waiting = pendingCount === 0 ? "" : pendingCount === 1 ? " 1 alteração está salva aqui." : ` ${pendingCount} alterações estão salvas aqui.`;
+  const Icon = online ? AlertCircle : CloudOff;
+  return (
+    <p role="status" className="flex min-h-11 items-center gap-2 bg-warn-soft px-4 text-warn">
+      <Icon className="h-4 w-4 shrink-0" aria-hidden />
+      <span className="flex-1 py-2">{online ? "Não deu para sincronizar." : "Você está sem internet."}{waiting}</span>
+      {online && <button type="button" onClick={runSync} className="h-11 rounded px-2 font-bold underline underline-offset-4">Tentar de novo</button>}
+    </p>
+  );
+}
 
 type SyncIndicatorProps = {
   status: SyncStatus;
   lastSyncAt: string | null;
   lastSyncResult?: SyncOutcome | null;
+  pendingCount?: number;
   runSync: () => void;
   compact?: boolean;
 };
 
-export function SyncIndicator({
-  status,
-  lastSyncAt,
-  lastSyncResult,
-  runSync,
-  compact = false
-}: SyncIndicatorProps) {
-  const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
-
+export function useOnline() {
+  const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
-    const handleOnline = () => setOnline(true);
-    const handleOffline = () => setOnline(false);
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
     return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
     };
   }, []);
+  return online;
+}
 
-  const label = useMemo(() => {
-    if (status === "syncing") return "Sincronizando";
-    if (status === "error") return "Erro de sync";
-    return online ? "Online" : "Offline";
-  }, [status, online]);
+export function SyncIndicator({ status, lastSyncAt, lastSyncResult, pendingCount = 0, runSync, compact = false }: SyncIndicatorProps) {
+  const online = useOnline();
+  const result = lastSyncResult ?? (lastSyncAt ? "success" : null);
+  const when = parseDate(lastSyncAt ?? undefined)?.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  const waiting = pendingCount === 1 ? "1 alteração para enviar" : `${pendingCount} alterações para enviar`;
 
-  const syncResult = lastSyncResult ?? (lastSyncAt ? "success" : null);
-  const formattedLastSyncAt = useMemo(() => {
-    const parsed = parseDate(lastSyncAt ?? undefined);
-    if (!parsed) {
-      return null;
-    }
-    return parsed.toLocaleString("pt-BR", {
-      dateStyle: "short",
-      timeStyle: "short"
-    });
-  }, [lastSyncAt]);
-
-  const resultIcon = useMemo(() => {
-    if (syncResult === "success") {
-      return <CheckCircle2 className="h-3.5 w-3.5 text-[var(--color-success)]" aria-hidden="true" />;
-    }
-    if (syncResult === "error") {
-      return <AlertCircle className="h-3.5 w-3.5 text-[var(--color-danger)]" aria-hidden="true" />;
-    }
-    return null;
-  }, [syncResult]);
-
-  if (compact) {
-    return (
-      <div className="flex flex-col items-start gap-1.5 text-xs text-muted-foreground">
-        <div className="flex items-center gap-2">
-          <span
-            className={`h-2 w-2 rounded-full ${status === "error" ? "bg-[var(--color-danger)]" : online ? "bg-[var(--color-success)]" : "bg-[var(--color-warning)]"}`}
-          />
-          {label}
-        </div>
-        {formattedLastSyncAt && (
-          <div className="flex items-center gap-1.5 leading-tight">
-            <span data-sync-result={syncResult ?? "none"} className="inline-flex items-center">
-              {resultIcon}
-            </span>
-            <span>Ultima sincronizacao: {formattedLastSyncAt}</span>
-          </div>
-        )}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            void runSync();
-          }}
-          type="button"
-          disabled={status === "syncing"}
-          aria-label="Sincronizar"
-          className="-ml-2 h-7 px-2 text-xs"
-        >
-          <RefreshCw className={cn("h-3.5 w-3.5", status === "syncing" && "animate-spin")} />
-          Sincronizar
-        </Button>
-      </div>
-    );
-  }
+  const text = !online
+    ? "Sem internet"
+    : status === "syncing"
+      ? "Sincronizando"
+      : result === "error"
+        ? "Não sincronizou"
+        : pendingCount
+          ? waiting
+          : result === "success"
+            ? "Tudo sincronizado"
+            : "Ainda não sincronizado";
+  const StateIcon = !online ? CloudOff : result === "error" ? AlertCircle : CheckCircle2;
 
   return (
-    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-      <span className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1">
-        <span
-          className={`h-2 w-2 rounded-full ${status === "error" ? "bg-[var(--color-danger)]" : online ? "bg-[var(--color-success)]" : "bg-[var(--color-warning)]"}`}
-        />
-        {label}
-      </span>
-      {formattedLastSyncAt && (
-        <span className="inline-flex items-center gap-1.5">
-          <span data-sync-result={syncResult ?? "none"} className="inline-flex items-center">
-            {resultIcon}
-          </span>
-          <span>Ultima sincronizacao: {formattedLastSyncAt}</span>
-        </span>
-      )}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => {
-          void runSync();
-        }}
+    <div className="flex items-center justify-between gap-2 text-xs">
+      <div className="min-w-0" data-sync-result={result ?? "none"}>
+        <p className="flex items-center gap-1.5 font-bold">
+          <StateIcon className="h-4 w-4 shrink-0" aria-hidden />
+          {text}
+        </p>
+        {!compact && !online && pendingCount > 0 && <p className="mt-0.5">{waiting}</p>}
+        {when && <p className="mt-0.5 opacity-80">{when}</p>}
+      </div>
+      <button
         type="button"
-        disabled={status === "syncing"}
+        onClick={runSync}
+        disabled={status === "syncing" || !online}
+        aria-label="Sincronizar agora"
+        className="grid h-9 w-9 shrink-0 place-items-center rounded transition-colors hover:bg-well disabled:opacity-60"
       >
-        <span className="sr-only">Sincronizar</span>
-        <RefreshCw className={cn("h-3.5 w-3.5", status === "syncing" && "animate-spin")} />
-      </Button>
+        <RefreshCw className={cn("h-4 w-4", status === "syncing" && "animate-spin")} aria-hidden />
+      </button>
     </div>
   );
 }

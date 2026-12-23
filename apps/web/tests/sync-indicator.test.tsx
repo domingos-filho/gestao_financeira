@@ -1,6 +1,18 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { SyncIndicator } from "../src/components/sync-indicator";
+import { SyncIndicator, SyncNotice } from "../src/components/sync-indicator";
+
+describe("SyncNotice", () => {
+  it("stays quiet when all is well and offers a retry when it is not", () => {
+    const { container, rerender } = render(<SyncNotice failed={false} pendingCount={2} runSync={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+    const retry = vi.fn();
+    rerender(<SyncNotice failed pendingCount={2} runSync={retry} />);
+    expect(screen.getByRole("status")).toHaveTextContent("2 alterações estão salvas aqui.");
+    screen.getByRole("button", { name: "Tentar de novo" }).click();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+});
 
 describe("SyncIndicator", () => {
   it("shows the last sync timestamp and success state", () => {

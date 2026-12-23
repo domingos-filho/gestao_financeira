@@ -1,26 +1,18 @@
-"use client";
-
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
 
-export function RequireAuth({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
+export function LoadingScreen() {
+  return (
+    <div role="status" className="grid min-h-dvh place-items-center text-muted">
+      Abrindo o UniConta…
+    </div>
+  );
+}
+
+export function RequireAuth() {
   const { user, loading } = useAuth();
-
-  useEffect(() => {
-    if (!loading && !user) {
-      router.replace("/login");
-    }
-  }, [loading, user, router]);
-
-  if (loading || !user) {
-    return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
-        Carregando...
-      </div>
-    );
-  }
-
-  return <>{children}</>;
+  const { pathname } = useLocation();
+  if (user) return <Outlet />;
+  if (loading) return <LoadingScreen />;
+  return <Navigate to="/login" replace state={{ from: pathname }} />;
 }

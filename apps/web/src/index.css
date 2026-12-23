@@ -1,0 +1,150 @@
+@import "@fontsource-variable/figtree/index.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Base neutra e um unico azul para agir. Verde, ambar e vermelho so informam. Ver DESIGN.md. */
+:root {
+  color-scheme: light;
+  --ground: #f4f5f7;
+  --sheet: #ffffff;
+  --raised: #ffffff;
+  --well: #ebedf1;
+  --ink: #0f1218;
+  --muted: #5a6272;
+  --line: #e3e6eb;
+  --control: #868e9c;
+  --action: #1a54f2;
+  --action-ink: #ffffff;
+  --action-soft: #e5ecff;
+  --income: #08774d;
+  --warn: #8f5600;
+  --warn-soft: #fff1d9;
+  --danger: #c22a2f;
+  --danger-soft: #fde9e9;
+  --bar-warn: #c97a00;
+  --bar-over: #e0373d;
+  --tint: 12%;
+  --icon-mix: #000000;
+}
+
+/* No escuro, o que esta mais perto de quem le e mais claro. As cores perdem saturacao para nao vibrar. */
+.dark {
+  color-scheme: dark;
+  --ground: #0b0d11;
+  --sheet: #15181f;
+  --raised: #343a47;
+  --well: #20242d;
+  --ink: #f1f3f7;
+  --muted: #9ba3b2;
+  --line: #262b35;
+  --control: #697181;
+  --action: #7da2ff;
+  --action-ink: #0b0d11;
+  --action-soft: #1c2740;
+  --income: #4fd39a;
+  --warn: #f5b54a;
+  --warn-soft: #33260f;
+  --danger: #ff8580;
+  --danger-soft: #3a1b1d;
+  --bar-warn: #e5a23a;
+  --bar-over: #f2645f;
+  --tint: 20%;
+  --icon-mix: #ffffff;
+}
+
+@layer base {
+  html {
+    background: var(--ground);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    scrollbar-color: var(--control) transparent;
+  }
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+  body {
+    @apply min-h-dvh bg-ground font-sans text-sm text-ink antialiased;
+    font-variant-numeric: tabular-nums;
+    caret-color: var(--action);
+  }
+  ::selection {
+    background: var(--action);
+    color: var(--action-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  button, summary, label[for], select {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@layer components {
+  .field {
+    @apply h-11 w-full rounded border border-control bg-sheet px-3 text-base text-ink transition-colors duration-150 placeholder:text-muted hover:border-ink disabled:cursor-not-allowed disabled:bg-well disabled:text-muted aria-[invalid=true]:border-danger;
+  }
+  .panel {
+    @apply rounded-lg bg-sheet;
+  }
+  .sheet-dialog {
+    @apply m-0 h-dvh max-h-none w-full max-w-none bg-sheet p-0 text-ink;
+    margin-left: auto;
+  }
+  /* A cor da categoria aparece no icone e em um fundo leve: identifica sem disputar atencao. */
+  .category-tile {
+    background: color-mix(in srgb, var(--category) var(--tint), var(--sheet));
+    color: color-mix(in srgb, var(--category) 78%, var(--icon-mix));
+  }
+  .sheet-dialog::backdrop {
+    background: rgb(5 7 12 / 0.6);
+  }
+  @media (min-width: 640px) {
+    .sheet-dialog {
+      width: 27rem;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .sheet-dialog[open] {
+      animation: sheet-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .sheet-dialog[open]::backdrop {
+      animation: fade-in 180ms ease-out;
+    }
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateX(2.5rem);
+    opacity: 0;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Troca de tema: as duas versoes da tela se fundem de uma vez, sem cada peca mudar no seu tempo. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

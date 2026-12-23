@@ -1,49 +1,22 @@
 {
   "name": "@gf/api",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "start": "node dist/main.js",
-    "start:dev": "nest start --watch",
-    "prestart:dev": "npm run prisma:generate",
-    "build": "nest build",
-    "prebuild": "npm run prisma:generate",
-    "lint": "eslint \"src/**/*.ts\"",
-    "test": "vitest run --config vitest.config.ts",
-    "test:watch": "vitest --config vitest.config.ts",
-    "test:coverage": "vitest run --coverage --config vitest.config.ts",
-    "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate deploy"
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node build.mjs && vitest run --config vitest.config.ts",
+    "test:watch": "vitest --config vitest.config.ts"
   },
   "dependencies": {
     "@gf/shared": "*",
-    "@nestjs/common": "^10.3.0",
-    "@nestjs/config": "^3.1.1",
-    "@nestjs/core": "^10.3.0",
-    "@nestjs/jwt": "^10.2.0",
-    "@nestjs/passport": "^10.0.3",
-    "@nestjs/platform-express": "^10.3.0",
-    "@nestjs/throttler": "^5.0.1",
-    "@prisma/client": "^5.8.0",
-    "bcryptjs": "^3.0.3",
-    "class-transformer": "^0.5.1",
-    "class-validator": "^0.14.1",
-    "cookie-parser": "^1.4.6",
-    "passport": "^0.7.0",
-    "passport-jwt": "^4.0.1",
-    "prisma": "^5.8.0",
-    "reflect-metadata": "^0.1.13",
-    "rxjs": "^7.8.1"
+    "hono": "^5.0.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@nestjs/cli": "^10.3.0",
-    "@nestjs/schematics": "^10.1.0",
-    "@types/cookie-parser": "^1.4.6",
-    "@types/node": "^20.11.0",
-    "@types/passport-jwt": "^4.0.1",
-    "eslint": "^8.56.0",
-    "ts-node": "^10.9.2",
-    "tsconfig-paths": "^4.2.0",
-    "typescript": "^5.3.3"
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "esbuild": "^0.28.2",
+    "miniflare": "^5.20261217.1"
   }
 }

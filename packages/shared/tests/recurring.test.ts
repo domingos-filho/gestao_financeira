@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildRecurringOccurrenceIso,
+  buildRecurringTransactionId,
   isRecurringExpenseActiveForMonth,
   shiftMonthKey,
   TransactionPayloadSchema,
@@ -37,6 +38,15 @@ describe("recurring", () => {
         monthKey: "2026-04"
       })
     ).toBe(true);
+  });
+
+  it("buildRecurringTransactionId is stable per month and stays a valid uuid", () => {
+    const recurringId = "44444444-4444-4444-8444-444444444444";
+    const march = buildRecurringTransactionId(recurringId, "2026-03");
+    expect(march).toBe(buildRecurringTransactionId(recurringId, "2026-03"));
+    expect(march).not.toBe(buildRecurringTransactionId(recurringId, "2026-04"));
+    expect(march).not.toBe(recurringId);
+    expect(march).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 
   it("shiftMonthKey moves month boundaries across years", () => {
