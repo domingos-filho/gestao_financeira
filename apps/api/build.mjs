@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
-// A Cloudflare Pages executa um unico arquivo: _worker.js na raiz do zip.
+// Um unico arquivo: e o "main" do wrangler.jsonc e o _worker.js do zip.
 await build({
   entryPoints: ["src/index.ts"],
   outfile: "dist/_worker.js",
