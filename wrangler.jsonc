@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Deve ser igual ao nome do Worker criado no painel da Cloudflare.
+  "name": "uniconta",
+  "main": "apps/api/dist/_worker.js",
+  "compatibility_date": "2026-12-01",
+  // Mantem variaveis de texto cadastradas pelo painel. Os segredos ja sao mantidos sempre.
+  "keep_vars": true,
+  "assets": {
+    "directory": "apps/web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // So a API passa pelo Worker; o resto e servido direto como arquivo.
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    // ID do banco: painel > D1 > uniconta > Database ID. Nao e segredo.
+    { "binding": "DB", "database_name": "uniconta", "database_id": "c2f7c863-f01c-496d-acf1-7d8babdf8a41" }
+  ]
+}

@@ -9,12 +9,7 @@ Controle de gastos do casal ou da família. Funciona sem internet, sincroniza en
 
 ## Publicar
 
-```bash
-npm install
-npm run package:cloudflare
-```
-
-O comando gera `release/uniconta-cloudflare.zip`. O passo a passo, do banco ao primeiro acesso, está em [docs/publicar-na-cloudflare.md](docs/publicar-na-cloudflare.md).
+O site e a API são um único Cloudflare Worker, configurado em `wrangler.jsonc`. Com o repositório ligado à Cloudflare, cada envio para a `main` publica sozinho. O passo a passo, do banco ao primeiro acesso, está em [docs/publicar-na-cloudflare.md](docs/publicar-na-cloudflare.md).
 
 ## Rodar no computador
 
@@ -34,8 +29,8 @@ Abra `http://localhost:8788`. Na primeira vez o comando cria `.dev.vars`, com o 
 | `apps/web` | Site: React, Vite, Tailwind, Dexie (banco do navegador) |
 | `apps/api` | API: um Cloudflare Worker com Hono e banco D1 |
 | `packages/shared` | Regras, tipos e validações usados pelos dois |
-| `scripts` | Execução local e geração do zip |
-| `tests/e2e` | Testes em navegador real, contra o mesmo conteúdo do zip |
+| `scripts` | Execução local e geração do zip (alternativa) |
+| `tests/e2e` | Testes em navegador real, contra o mesmo Worker que é publicado |
 
 - O lançamento é gravado primeiro no aparelho e entra em uma fila. A fila sobe quando há internet.
 - A API cria as tabelas sozinha no primeiro acesso.

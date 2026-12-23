@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guia para trabalhar neste repositório: controle financeiro familiar, offline-first, publicado na Cloudflare Pages por upload de zip.
+Guia para trabalhar neste repositório: controle financeiro familiar, offline-first, publicado como Cloudflare Worker a partir do GitHub (Workers Builds).
 
 ## Regras
 
@@ -23,12 +23,13 @@ Guia para trabalhar neste repositório: controle financeiro familiar, offline-fi
 - `apps/api/src`: `index.ts` (roteador), `routes/`, `session.ts`, `rate-limit.ts`, `crypto.ts`, `schema.ts` (criação das tabelas), `goals.ts` (confere metas depois de cada envio), `web-push.ts` (notificações).
 - Níveis de meta: `packages/shared/src/goals.ts`, usado pelo site e pela API. Previsão: `apps/web/src/lib/forecast.ts`.
 - O service worker é gerado por `apps/web/vite.config.ts`.
-- `scripts/package-cloudflare.mjs`: gera e confere o zip.
+- `wrangler.jsonc`: publicação (Worker, arquivos do site e banco D1). `npm run dev` usa o mesmo arquivo.
+- `scripts/package-cloudflare.mjs`: gera e confere o zip, alternativa pela Cloudflare Pages.
 
 ## Limites que moldam o código
 
 - Plano gratuito: 10 ms de CPU por pedido, 50 consultas por execução, 100 mil linhas gravadas por dia.
-- Upload pelo painel não aceita a pasta `functions/`; a API precisa ser um único `_worker.js` na raiz do zip.
+- A API é compilada em um único `_worker.js`, usado pelo `wrangler.jsonc` e pelo zip.
 - As tabelas são criadas pela API no primeiro acesso. Mudança de esquema entra como novo passo em `schema.ts`; não altere passos já publicados.
 
 ## Antes de concluir
@@ -36,7 +37,8 @@ Guia para trabalhar neste repositório: controle financeiro familiar, offline-fi
 ```bash
 npm run typecheck
 npm test
-npm run package:cloudflare
+npm run build
+npx wrangler deploy --dry-run
 npm run test:e2e
 ```
 

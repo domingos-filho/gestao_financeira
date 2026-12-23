@@ -1,6 +1,6 @@
-# Publicar na Cloudflare com o arquivo zip
+# Publicar na Cloudflare pelo GitHub
 
-Tudo cabe no plano gratuito e não pede cartão. Reserve uns 15 minutos.
+Tudo cabe no plano gratuito e não pede cartão. Reserve uns 15 minutos. Depois disso, cada envio para a `main` publica sozinho.
 
 Os nomes dos menus abaixo podem mudar um pouco, porque a Cloudflare ajusta o painel com frequência.
 
@@ -9,22 +9,34 @@ Os nomes dos menus abaixo podem mudar um pouco, porque a Cloudflare ajusta o pai
 1. Entre em [dash.cloudflare.com](https://dash.cloudflare.com).
 2. Abra **Storage & Databases > D1 SQL Database** e clique em **Create database**.
 3. Dê o nome `uniconta` e confirme. Não crie tabelas: o app faz isso sozinho.
+4. Copie o **Database ID** do banco.
 
-## 2. Enviar o site
+## 2. Ajustar o `wrangler.jsonc`
 
-1. Abra **Workers & Pages**, clique em **Create** e escolha **Pages**.
-2. Escolha enviar arquivos direto (**Drag and drop your files** ou **Upload assets**).
-3. Dê um nome ao projeto. Ele vira o endereço: `nome.pages.dev`.
-4. Arraste `uniconta-cloudflare.zip` **sem descompactar** e clique em **Deploy site**.
+1. Em `database_id`, cole o ID copiado. Ele não é segredo: sem acesso à sua conta, não abre o banco.
+2. Em `name`, use o mesmo nome do Worker no painel.
+3. Envie a mudança para a `main`.
+
+O banco precisa estar neste arquivo. Uma ligação feita só pelo painel some na publicação seguinte.
+
+## 3. Ligar o repositório
+
+Em **Workers & Pages**, clique em **Create**, escolha importar um repositório do GitHub e use:
+
+| Campo | Valor |
+| --- | --- |
+| Branch de produção | `main` |
+| Build command | `npm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Root directory | vazio (raiz do repositório) |
+
+Se o projeto já existe, confira esses valores em **Settings > Build**.
 
 Ao abrir o endereço, o app mostra "Falta configurar o app" com a lista do que falta. É o esperado neste ponto.
 
-## 3. Ligar o banco e cadastrar os segredos
+## 4. Cadastrar os segredos
 
-No projeto, abra **Settings**.
-
-1. Em **Bindings**, clique em **Add > D1 database**. Em **Variable name** escreva `DB` (maiúsculas) e selecione o banco `uniconta`.
-2. Em **Variables and Secrets**, adicione os três itens abaixo, todos com o tipo **Secret**:
+No Worker, abra **Settings > Variables and Secrets** e adicione os três itens abaixo, todos com o tipo **Secret**. Não use as variáveis da área de **Build**: elas não chegam ao app.
 
 | Nome | Valor |
 | --- | --- |
@@ -42,15 +54,17 @@ Ou use o gerador do seu gerenciador de senhas, com 40 caracteres.
 
 Guarde o `AUTH_SECRET`. Se ele mudar, as senhas das outras pessoas param de funcionar e você precisará definir novas em **Pessoas**. Os avisos no celular também precisam ser ativados de novo.
 
-## 4. Enviar o zip de novo
-
-A Cloudflare só aplica esses valores em uma publicação nova. No projeto, abra **Deployments**, clique em **Create deployment**, deixe em **Production** e arraste o mesmo zip.
-
-Pronto. Abra o endereço, entre com o e-mail e a senha que cadastrou, crie a carteira e adicione a família em **Pessoas**.
+Salve e publique a alteração. Pronto: abra o endereço, entre com o e-mail e a senha que cadastrou, crie a carteira e adicione a família em **Pessoas**. Os segredos continuam valendo nas próximas publicações.
 
 ## Atualizar o app
 
-Gere o zip com `npm run package:cloudflare` e repita o passo 4. Os dados ficam no D1 e não são afetados.
+Envie a mudança para a `main`. Os dados ficam no D1 e não são afetados.
+
+Se as publicações de outras branches estiverem ligadas em **Settings > Build**, as prévias usam o mesmo banco da família. Desligue se não precisar delas.
+
+## Alternativa: zip pela Cloudflare Pages
+
+`npm run package:cloudflare` gera `release/uniconta-cloudflare.zip`, para arrastar em um projeto **Pages**. Nesse caso, ligue o banco em **Settings > Bindings** com o nome `DB`, cadastre os mesmos segredos e envie o zip outra vez.
 
 ## Instalar no celular
 
@@ -68,7 +82,7 @@ Quem faz o lançamento vê o aviso na própria tela; a notificação vai para os
 ## Mais proteção (recomendado)
 
 - **Ative a verificação em duas etapas na sua conta Cloudflare.** Quem entra nela alcança o banco e os segredos.
-- Com um domínio próprio no projeto, crie em **Security > WAF > Rate limiting rules** a regra gratuita para o caminho `/api/auth/login`, bloqueando por IP. Ela barra o excesso antes de gastar sua cota. Não vale para endereços `pages.dev`.
+- Com um domínio próprio no projeto, crie em **Security > WAF > Rate limiting rules** a regra gratuita para o caminho `/api/auth/login`, bloqueando por IP. Ela barra o excesso antes de gastar sua cota. Não vale para endereços `workers.dev`.
 
 ## Limites do plano gratuito
 
@@ -95,7 +109,8 @@ Para uma cópia própria, rode de tempos em tempos `npx wrangler d1 export unico
 
 | O que aparece | O que fazer |
 | --- | --- |
-| "Falta configurar o app" depois do passo 4 | Confira os nomes, com maiúsculas, em **Production**, e envie o zip de novo |
+| "Falta configurar o app" depois do passo 4 | Confira os nomes, com maiúsculas, e se estão no Worker, não na área de Build. Se faltar `DB`, confira o `wrangler.jsonc` |
+| O build falha citando o banco ou `database_id` | Confira se o ID em `wrangler.jsonc` é o do banco `uniconta` |
 | "Muitas tentativas" no login | Espere 15 minutos |
-| Esqueci a senha de administrador | Troque `ADMIN_PASSWORD` em Settings e envie o zip de novo |
+| Esqueci a senha de administrador | Troque `ADMIN_PASSWORD` em Settings e publique a alteração |
 | Página antiga depois de atualizar | Feche todas as abas do app e abra outra vez |
