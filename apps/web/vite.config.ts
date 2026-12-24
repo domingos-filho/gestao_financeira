@@ -45,8 +45,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     fetch("/api/push/message", { credentials: "same-origin" })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error("no message"))))
-      .catch(() => ({ body: "Confira suas metas do mês.", url: "/" }))
-      .then(({ body, url }) => self.registration.showNotification("UniConta", { body, tag: "metas", renotify: true, icon: "/icons/icon-192.png", data: { url } }))
+      .catch(() => ({ body: "Abra o app para ver o aviso.", url: "/" }))
+      .then(({ body, url, tag = "metas" }) => self.registration.showNotification("UniConta", { body, tag, renotify: true, icon: "/icons/icon-192.png", data: { url } }))
   );
 });
 self.addEventListener("notificationclick", (event) => {

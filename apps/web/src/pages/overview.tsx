@@ -1,7 +1,7 @@
 import { GoalLevel } from "@gf/shared";
-import { ChevronRight, Plus } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { CategoryIcon } from "@/components/category-icon";
 import { GoalBar } from "@/components/goal-bar";
 import { TransactionList } from "@/components/transaction-list";
@@ -10,7 +10,7 @@ import { EmptyState, RowsSkeleton } from "@/components/ui/page";
 import { UpcomingList } from "@/components/upcoming-list";
 import { useWallet, useWalletData } from "@/components/wallet-layout";
 import { currentMonth, formatMonth, toDateInput } from "@/lib/date";
-import { forecast, monthSummary } from "@/lib/forecast";
+import { forecast, monthSummary, paymentStatus, unpaidFromBefore, type UpcomingItem } from "@/lib/forecast";
 import { buildGoals } from "@/lib/goals";
 import { formatMoney } from "@/lib/money";
 
@@ -61,8 +61,35 @@ function Month({ income, spent, planned, free }: ReturnType<typeof monthSummary>
   );
 }
 
+/** Responde de relance: esta tudo pago neste mes? */
+function BillsStatus({ unpaid, canPay }: { unpaid: UpcomingItem[]; canPay: boolean }) {
+  const month = formatMonth(currentMonth(), "name");
+  const total = unpaid.reduce((sum, item) => sum + item.amountCents, 0);
+  const late = unpaid.filter((item) => item.row && paymentStatus(item.row) === "overdue").length;
+  if (!unpaid.length) {
+    return (
+      <p className="flex items-center gap-2 px-4 pb-2 text-income sm:px-5">
+        <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+        Tudo pago em {month}.
+      </p>
+    );
+  }
+  return (
+    <div className="px-4 pb-2 sm:px-5">
+      <p className="text-muted">Falta pagar <strong className="text-ink">{formatMoney(total)}</strong> até o fim de {month}.{canPay && " Toque em ✓ quando pagar."}</p>
+      {late > 0 && (
+        <p className="mt-1 flex items-center gap-2 font-bold text-danger">
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
+          {late === 1 ? "1 gasto atrasado" : `${late} gastos atrasados`}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function OverviewPage() {
   const { walletId = "" } = useParams();
+  const navigate = useNavigate();
   const { canEdit, openTransaction } = useWallet();
   const data = useWalletData();
   if (!data) return <div className="panel mt-3"><RowsSkeleton /></div>;
@@ -71,11 +98,13 @@ export function OverviewPage() {
   const today = toDateInput();
   const goals = buildGoals(data.transactions, data.categories);
   const alerts = goals.filter((goal) => goal.level > GoalLevel.OK);
-  const upcoming = forecast(data.transactions, data.recurring, data.removed, 2).flatMap((month) => month.items).slice(0, 4);
+  const [thisMonth, nextMonth] = forecast(data.transactions, data.recurring, data.removed, 2);
+  const unpaid = [...unpaidFromBefore(data.transactions), ...(thisMonth?.items ?? [])];
+  const bills = [...unpaid, ...(nextMonth?.items ?? [])].slice(0, 5);
   const recent = data.transactions.filter((row) => toDateInput(row.occurredAt) <= today).sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <div className="flex items-start justify-between gap-6">
         <div className="min-w-0 flex-1"><Month {...monthSummary(data.transactions)} /></div>
         {canEdit && (
@@ -85,7 +114,7 @@ export function OverviewPage() {
           </Button>
         )}
       </div>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <Block title={alerts.length ? "Metas que pedem atenção" : "Metas"} to={`${base}/goals`}>
           {goals.length ? (
             <ul>
@@ -106,8 +135,15 @@ export function OverviewPage() {
             <p className="px-4 pb-4 pt-1 text-muted sm:px-5">Escolha quanto quer gastar por mês com a casa, o cartão ou o mercado. O app avisa antes de passar.</p>
           )}
         </Block>
-        <Block title="Próximos gastos" to={`${base}/upcoming`}>
-          {upcoming.length ? <UpcomingList items={upcoming} categories={data.categories} /> : <p className="px-4 pb-4 pt-1 text-muted sm:px-5">Contas fixas e parcelas aparecem aqui antes de vencer.</p>}
+        <Block title="Contas a pagar" to={`${base}/upcoming`}>
+          {bills.length || data.recurring.length ? (
+            <>
+              <BillsStatus unpaid={unpaid} canPay={canEdit} />
+              <UpcomingList items={bills} categories={data.categories} canPay={canEdit} onOpen={canEdit ? (item) => (item.row ? openTransaction(item.row) : navigate(`${base}/upcoming`)) : undefined} />
+            </>
+          ) : (
+            <p className="px-4 pb-4 pt-1 text-muted sm:px-5">Contas fixas, parcelas e gastos ainda não pagos aparecem aqui.</p>
+          )}
         </Block>
         <div className="lg:col-span-2">
           <Block title="Últimos lançamentos" to={`${base}/transactions`}>

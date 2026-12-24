@@ -33,13 +33,14 @@ export function useWalletData() {
   const { wallet } = useWallet();
   const { status, lastSyncAt } = useSync();
   const data = useLiveQuery(async () => {
-    const [all, categories, recurring] = await Promise.all([
+    const [all, categories, recurring, hidden] = await Promise.all([
       db.transactions.where("walletId").equals(wallet.id).toArray(),
       db.categories.where("walletId").equals(wallet.id).toArray(),
-      db.recurring.where("walletId").equals(wallet.id).toArray()
+      db.recurring.where("walletId").equals(wallet.id).toArray(),
+      db.hiddenDescriptions.where("walletId").equals(wallet.id).toArray()
     ]);
     const removed = new Set(all.flatMap((row) => (row.deletedAt && row.recurringExpenseId && row.recurringMonth ? [occurrenceKey(row.recurringExpenseId, row.recurringMonth)] : [])));
-    return { transactions: all.filter((row) => !row.deletedAt), categories, recurring, removed };
+    return { transactions: all.filter((row) => !row.deletedAt), categories, recurring, hidden, removed };
   }, [wallet.id]);
   const firstLoad = data !== undefined && data.transactions.length === 0 && !lastSyncAt && status === "syncing";
   return firstLoad ? undefined : data;

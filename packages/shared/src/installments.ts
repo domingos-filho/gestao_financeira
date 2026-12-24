@@ -1,10 +1,3 @@
-export type InstallmentPlan = {
-  installmentAmounts: number[];
-  installmentDates: string[];
-  monthlyPaymentCents: number;
-  totalCents: number;
-};
-
 function assertPositiveInteger(value: number, label: string) {
   if (!Number.isInteger(value) || value <= 0) {
     throw new Error(`${label} must be a positive integer`);
@@ -24,31 +17,6 @@ function addMonthsKeepingDay(baseDate: Date, monthsOffset: number) {
   return toUtcNoonDate(year, monthIndex, targetDay);
 }
 
-export function splitAmountIntoInstallments(totalCents: number, installmentCount: number) {
-  assertPositiveInteger(totalCents, "totalCents");
-  assertPositiveInteger(installmentCount, "installmentCount");
-
-  if (installmentCount > totalCents) {
-    throw new Error("installmentCount cannot exceed totalCents");
-  }
-
-  const baseAmount = Math.floor(totalCents / installmentCount);
-  const remainder = totalCents % installmentCount;
-
-  return Array.from({ length: installmentCount }, (_, index) => baseAmount + (index < remainder ? 1 : 0));
-}
-
-export function calculateMonthlyPaymentCents(totalCents: number, installmentCount: number) {
-  assertPositiveInteger(totalCents, "totalCents");
-  assertPositiveInteger(installmentCount, "installmentCount");
-
-  if (installmentCount > totalCents) {
-    throw new Error("installmentCount cannot exceed totalCents");
-  }
-
-  return Math.round(totalCents / installmentCount);
-}
-
 export function buildMonthlyInstallmentDates(startedAt: string, installmentCount: number) {
   assertPositiveInteger(installmentCount, "installmentCount");
 
@@ -60,20 +28,4 @@ export function buildMonthlyInstallmentDates(startedAt: string, installmentCount
   return Array.from({ length: installmentCount }, (_, index) =>
     addMonthsKeepingDay(baseDate, index).toISOString()
   );
-}
-
-export function buildInstallmentPlan(params: {
-  totalCents: number;
-  installmentCount: number;
-  startedAt: string;
-}): InstallmentPlan {
-  const installmentAmounts = splitAmountIntoInstallments(params.totalCents, params.installmentCount);
-  const installmentDates = buildMonthlyInstallmentDates(params.startedAt, params.installmentCount);
-
-  return {
-    installmentAmounts,
-    installmentDates,
-    monthlyPaymentCents: calculateMonthlyPaymentCents(params.totalCents, params.installmentCount),
-    totalCents: installmentAmounts.reduce((sum, amount) => sum + amount, 0)
-  };
 }

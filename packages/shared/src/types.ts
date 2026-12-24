@@ -55,6 +55,7 @@ export type SyncedTransactionDto = {
   installmentId: string | null;
   installmentNumber: number | null;
   installmentCount: number | null;
+  paidAt: string | null;
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -76,6 +77,9 @@ export type SyncedRecurringExpenseDto = {
   serverSeq: number;
 };
 
+/** Volta a aparecer se a descricao for usada de novo depois de `hiddenAt`. */
+export type HiddenDescriptionDto = { walletId: string; key: string; hiddenAt: string };
+
 export type SyncPushResponseDto = {
   appliedCount: number;
   /** Eventos recusados em definitivo. O cliente nao deve reenviar. */
@@ -88,4 +92,5 @@ export type SyncPullResponseDto = {
   hasMore: boolean;
   transactions: SyncedTransactionDto[];
   recurringExpenses: SyncedRecurringExpenseDto[];
+  hiddenDescriptions: HiddenDescriptionDto[];
 };

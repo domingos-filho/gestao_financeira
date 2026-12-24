@@ -5,12 +5,12 @@ import { currentMonth } from "../src/lib/date";
 import { db } from "../src/lib/db";
 import {
   createInstallments, createRecurringExpense, createTransaction, deleteInstallmentsFrom, deleteTransaction, ensureMonthlyExpenses, getLastSyncResult,
-  restoreTransaction, stopRecurringExpense, syncWallet, updateRecurringExpense, updateTransaction
+  hideDescription, restoreTransaction, setPaid, stopRecurringExpense, syncWallet, updateRecurringExpense, updateTransaction
 } from "../src/lib/sync";
 import { ACCOUNT, failure, mockApi, row, WALLET } from "./helpers";
 
 const input = { walletId: WALLET, accountId: ACCOUNT, type: TransactionType.EXPENSE, amountCents: 1234, occurredAt: "2026-07-10T12:00:00.000Z", description: "Feira" };
-const emptyPull = { transactions: [], recurringExpenses: [], nextSeq: 0, hasMore: false };
+const emptyPull = { transactions: [], recurringExpenses: [], hiddenDescriptions: [], nextSeq: 0, hasMore: false };
 type Push = { events: { eventId: string; payload: { id: string } }[] };
 const accept = () => ({ appliedCount: 1, rejected: [] });
 
@@ -101,13 +101,13 @@ describe("sincronizacao", () => {
     expect(await ensureMonthlyExpenses(WALLET, "2099-01")).toBe(0);
   });
 
-  it("splits a purchase into dated installments that close the exact total", async () => {
-    const id = await createInstallments({ ...input, amountCents: 10000, occurredAt: "2026-01-31T12:00:00.000Z" }, 3);
+  it("launches each installment with the typed amount, on its own date", async () => {
+    const id = await createInstallments({ ...input, amountCents: 3334, occurredAt: "2026-01-31T12:00:00.000Z" }, 3);
     const rows = (await db.transactions.where("installmentId").equals(id).toArray()).sort((a, b) => a.installmentNumber! - b.installmentNumber!);
     expect(rows.map((entry) => [entry.installmentNumber, entry.amountCents, entry.occurredAt.slice(0, 10)])).toEqual([
       [1, 3334, "2026-01-31"],
-      [2, 3333, "2026-02-28"],
-      [3, 3333, "2026-03-31"]
+      [2, 3334, "2026-02-28"],
+      [3, 3334, "2026-03-31"]
     ]);
     expect(await db.outbox.count()).toBe(3);
 
@@ -116,6 +116,43 @@ describe("sincronizacao", () => {
     expect((await db.transactions.get(rows[0]!.id))?.deletedAt).toBeNull();
     await Promise.all(removed.map(restoreTransaction));
     expect(await db.transactions.filter((entry) => !entry.deletedAt).count()).toBe(3);
+  });
+
+  it("marks as paid with a date, undoes it, and sends both", async () => {
+    const id = await createTransaction(input);
+    expect((await db.transactions.get(id))?.paidAt).toBeNull();
+    await setPaid(id, "2026-07-12T12:00:00.000Z");
+    expect((await db.transactions.get(id))?.paidAt).toBe("2026-07-12T12:00:00.000Z");
+    await setPaid(id, null);
+    expect((await db.transactions.get(id))?.paidAt).toBeNull();
+    expect((await db.outbox.toArray()).map((event) => (event.payload as { paidAt: string | null }).paidAt)).toEqual([null, "2026-07-12T12:00:00.000Z", null]);
+    await setPaid(id, "2026-07-12T12:00:00.000Z");
+    await updateTransaction((await db.transactions.get(id))!, { type: TransactionType.INCOME });
+    expect((await db.transactions.get(id))?.paidAt).toBeNull();
+  });
+
+  it("starts with past installments paid and next ones open", async () => {
+    const today = new Date().toISOString();
+    const start = `${shiftMonthKey(currentMonth(), -2)}-01T12:00:00.000Z`;
+    const id = await createInstallments({ ...input, occurredAt: start, paidAt: today }, 5);
+    const rows = (await db.transactions.where("installmentId").equals(id).toArray()).sort((a, b) => a.installmentNumber! - b.installmentNumber!);
+    expect(rows.map((entry) => Boolean(entry.paidAt))).toEqual([true, true, true, false, false]);
+    expect(rows[0]!.paidAt).toBe(today);
+  });
+
+  it("leaves the next months of a fixed bill unpaid", async () => {
+    const id = await createRecurringExpense({ walletId: WALLET, accountId: ACCOUNT, description: "Luz", amountCents: 100, dayOfMonth: 5, startMonth: "2026-01" }, "2026-01-05T12:00:00.000Z");
+    await ensureMonthlyExpenses(WALLET, "2026-02");
+    const rows = (await db.transactions.where("recurringExpenseId").equals(id).toArray()).sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+    expect(rows.map((entry) => entry.paidAt)).toEqual(["2026-01-05T12:00:00.000Z", null]);
+  });
+
+  it("hides a description from this device and queues it for the others", async () => {
+    const future = new Date(Date.now() + 60_000).toISOString();
+    await db.transactions.put(row({ description: "Pão  Francês", createdAt: future }));
+    await hideDescription(WALLET, "pão francês");
+    expect(await db.hiddenDescriptions.toArray()).toEqual([{ walletId: WALLET, key: "pao frances", hiddenAt: future }]);
+    expect((await db.outbox.toArray())[0]).toMatchObject({ eventType: "DESCRIPTION_HIDDEN", payload: { description: "pão francês" } });
   });
 
   describe("conta fixa que ainda vai vencer", () => {

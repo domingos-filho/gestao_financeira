@@ -1,9 +1,14 @@
 import {
+  descriptionKey,
+  HiddenDescriptionPayloadSchema,
   RecurringExpensePayloadSchema,
   SyncEventType,
   SyncPullQuerySchema,
   SyncPushSchema,
   TransactionPayloadSchema,
+  TransactionType,
+  type HiddenDescriptionDto,
+  type HiddenDescriptionPayload,
   type RecurringExpensePayload,
   type SyncPullResponseDto,
   type SyncPushResponseDto,
@@ -46,13 +51,16 @@ sync.post("/push", async (c) => {
   type Parsed = { eventId: string; eventType: SyncEventType } & (
     | { kind: "transaction"; payload: TransactionPayload }
     | { kind: "recurring"; payload: RecurringExpensePayload }
+    | { kind: "description"; payload: HiddenDescriptionPayload }
   );
   const parsed: Parsed[] = [];
   for (const { eventId, eventType, payload } of events) {
     const base = { eventId, eventType };
     const result = isTransactionEvent(eventType)
       ? TransactionPayloadSchema.safeParse(payload)
-      : RecurringExpensePayloadSchema.safeParse(payload);
+      : eventType === SyncEventType.DESCRIPTION_HIDDEN
+        ? HiddenDescriptionPayloadSchema.safeParse(payload)
+        : RecurringExpensePayloadSchema.safeParse(payload);
     if (!result.success) {
       rejected.push({ eventId, reason: "INVALID_PAYLOAD" });
     } else if (result.data.walletId !== wallet.id) {
@@ -61,7 +69,9 @@ sync.post("/push", async (c) => {
       parsed.push(
         isTransactionEvent(eventType)
           ? { ...base, kind: "transaction", payload: result.data as TransactionPayload }
-          : { ...base, kind: "recurring", payload: result.data as RecurringExpensePayload }
+          : eventType === SyncEventType.DESCRIPTION_HIDDEN
+            ? { ...base, kind: "description", payload: result.data }
+            : { ...base, kind: "recurring", payload: result.data as RecurringExpensePayload }
       );
     }
   }
@@ -69,10 +79,10 @@ sync.post("/push", async (c) => {
 
   // 2. Busca o que ja existe. A posse e conferida no banco, nunca no que o cliente diz.
   const idsOf = (kind: Kind) => JSON.stringify(parsed.filter((event) => event.kind === kind).map((event) => event.payload.id));
-  const lookup = await db.batch<{ id: string; wallet_id: string }>([
+  const lookup = await db.batch<{ id: string; wallet_id: string; paid_at?: string | null }>([
     db.prepare("SELECT id, wallet_id FROM accounts WHERE wallet_id = ?1 ORDER BY created_at").bind(wallet.id),
     db.prepare("SELECT id, wallet_id FROM categories WHERE wallet_id = ?1").bind(wallet.id),
-    db.prepare("SELECT id, wallet_id FROM transactions WHERE id IN (SELECT value FROM json_each(?1))").bind(idsOf("transaction")),
+    db.prepare("SELECT id, wallet_id, paid_at FROM transactions WHERE id IN (SELECT value FROM json_each(?1))").bind(idsOf("transaction")),
     db.prepare("SELECT id, wallet_id FROM recurring_expenses WHERE id IN (SELECT value FROM json_each(?1))").bind(idsOf("recurring")),
     db
       .prepare("SELECT event_id AS id, wallet_id FROM sync_events WHERE event_id IN (SELECT value FROM json_each(?1))")
@@ -85,6 +95,7 @@ sync.post("/push", async (c) => {
     transaction: new Map(rowsAt(2).map((row) => [row.id, row.wallet_id])),
     recurring: new Map(rowsAt(3).map((row) => [row.id, row.wallet_id]))
   };
+  const paidAt = new Map(rowsAt(2).map((row) => [row.id, row.paid_at ?? null]));
   const seenEvents = new Set(rowsAt(4).map((row) => row.id));
   const defaultAccount = accountIds[0];
   if (!defaultAccount) throw badRequest("Esta carteira não tem conta cadastrada.");
@@ -93,6 +104,7 @@ sync.post("/push", async (c) => {
   const now = new Date().toISOString();
   const transactions = new Map<string, Change<object>>();
   const recurring = new Map<string, Change<object>>();
+  const hidden = new Map<string, Change<object>>();
   const audit: object[] = [];
   let position = 0;
   let appliedCount = 0;
@@ -103,6 +115,15 @@ sync.post("/push", async (c) => {
       continue;
     }
     const { id } = event.payload;
+    if (event.kind === "description") {
+      seenEvents.add(event.eventId);
+      appliedCount += 1;
+      position += 1;
+      const key = descriptionKey(event.payload.description);
+      hidden.set(key, { position, row: { key } });
+      audit.push({ eventId: event.eventId, eventType: event.eventType, entityId: id, position });
+      continue;
+    }
     const owner = owners[event.kind].get(id);
     if (owner && owner !== wallet.id) {
       logSecurity("cross_wallet_write_blocked", { userId: user.id, walletId: wallet.id });
@@ -129,9 +150,12 @@ sync.post("/push", async (c) => {
     position += 1;
     if (event.kind === "transaction") {
       const deleted = event.eventType === SyncEventType.TRANSACTION_DELETED;
+      // Aparelho com a versao antiga do app nao manda o campo: mantem o que ja estava marcado.
+      if (event.payload.paidAt !== undefined) paidAt.set(id, event.payload.paidAt);
+      const paid = event.payload.type === TransactionType.EXPENSE ? paidAt.get(id) ?? null : null;
       transactions.set(id, {
         position,
-        row: { ...event.payload, accountId, categoryId, deletedAt: deleted ? event.payload.deletedAt ?? now : null }
+        row: { ...event.payload, paidAt: paid, accountId, categoryId, deletedAt: deleted ? event.payload.deletedAt ?? now : null }
       });
     } else {
       const deleted = event.eventType === SyncEventType.RECURRING_EXPENSE_DELETED;
@@ -168,11 +192,11 @@ sync.post("/push", async (c) => {
         .prepare(
           `INSERT INTO transactions (id, wallet_id, account_id, type, amount_cents, occurred_at, description, category_id,
              counterparty_account_id, recurring_expense_id, recurring_month, installment_id, installment_number, installment_count,
-             deleted_at, created_at, updated_at, server_seq)
+             deleted_at, paid_at, created_at, updated_at, server_seq)
            SELECT value->>'id', ?1, value->>'accountId', value->>'type', value->>'amountCents', value->>'occurredAt',
              value->>'description', value->>'categoryId', value->>'counterpartyAccountId', value->>'recurringExpenseId',
              value->>'recurringMonth', value->>'installmentId', value->>'installmentNumber', value->>'installmentCount',
-             value->>'deletedAt', ?2, ?2, ${seq}
+             value->>'deletedAt', value->>'paidAt', ?2, ?2, ${seq}
            FROM json_each(?4) WHERE true
            ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, type = excluded.type,
              amount_cents = excluded.amount_cents, occurred_at = excluded.occurred_at, description = excluded.description,
@@ -180,10 +204,17 @@ sync.post("/push", async (c) => {
              recurring_expense_id = excluded.recurring_expense_id, recurring_month = excluded.recurring_month,
              installment_id = excluded.installment_id, installment_number = excluded.installment_number,
              installment_count = excluded.installment_count,
-             deleted_at = excluded.deleted_at, updated_at = excluded.updated_at, server_seq = excluded.server_seq
+             deleted_at = excluded.deleted_at, paid_at = excluded.paid_at, updated_at = excluded.updated_at, server_seq = excluded.server_seq
            WHERE transactions.wallet_id = excluded.wallet_id`
         )
         .bind(wallet.id, now, position, pack(transactions)),
+      db
+        .prepare(
+          `INSERT INTO hidden_descriptions (wallet_id, key, hidden_at, server_seq)
+           SELECT ?1, value->>'key', ?2, ${seq} FROM json_each(?4) WHERE true
+           ON CONFLICT(wallet_id, key) DO UPDATE SET hidden_at = excluded.hidden_at, server_seq = excluded.server_seq`
+        )
+        .bind(wallet.id, now, position, pack(hidden)),
       db
         .prepare(
           `INSERT OR IGNORE INTO sync_events (event_id, wallet_id, user_id, device_id, event_type, entity_id, server_seq, received_at)
@@ -211,6 +242,7 @@ sync.get("/pull", async (c) => {
            description, category_id AS categoryId, counterparty_account_id AS counterpartyAccountId,
            recurring_expense_id AS recurringExpenseId, recurring_month AS recurringMonth,
            installment_id AS installmentId, installment_number AS installmentNumber, installment_count AS installmentCount, deleted_at AS deletedAt,
+           paid_at AS paidAt,
            created_at AS createdAt, updated_at AS updatedAt, server_seq AS serverSeq
          FROM transactions WHERE wallet_id = ?1 AND server_seq > ?2 ORDER BY server_seq LIMIT ${PULL_LIMIT}`
       )
@@ -222,14 +254,21 @@ sync.get("/pull", async (c) => {
            created_at AS createdAt, updated_at AS updatedAt, server_seq AS serverSeq
          FROM recurring_expenses WHERE wallet_id = ?1 AND server_seq > ?2 ORDER BY server_seq LIMIT ${PULL_LIMIT}`
       )
+      .bind(wallet.id, since),
+    db
+      .prepare(
+        `SELECT wallet_id AS walletId, key, hidden_at AS hiddenAt, server_seq AS serverSeq
+         FROM hidden_descriptions WHERE wallet_id = ?1 AND server_seq > ?2 ORDER BY server_seq LIMIT ${PULL_LIMIT}`
+      )
       .bind(wallet.id, since)
   ]);
   const current = (page[0]?.results[0] as { serverSeq: number } | undefined)?.serverSeq ?? 0;
   const transactions = (page[1]?.results ?? []) as SyncedTransactionDto[];
   const recurringExpenses = (page[2]?.results ?? []) as SyncedRecurringExpenseDto[];
+  const hiddenDescriptions = (page[3]?.results ?? []) as (HiddenDescriptionDto & { serverSeq: number })[];
 
-  // Se uma lista encheu, so entrega ate onde as duas estao completas; o resto vem na proxima pagina.
-  const lastSeqs = [transactions, recurringExpenses]
+  // Se uma lista encheu, so entrega ate onde todas estao completas; o resto vem na proxima pagina.
+  const lastSeqs = [transactions, recurringExpenses, hiddenDescriptions]
     .filter((rows) => rows.length === PULL_LIMIT)
     .map((rows) => rows[rows.length - 1]?.serverSeq ?? current);
   const hasMore = lastSeqs.length > 0;
@@ -239,7 +278,8 @@ sync.get("/pull", async (c) => {
     nextSeq,
     hasMore,
     transactions: transactions.filter((row) => row.serverSeq <= nextSeq),
-    recurringExpenses: recurringExpenses.filter((row) => row.serverSeq <= nextSeq)
+    recurringExpenses: recurringExpenses.filter((row) => row.serverSeq <= nextSeq),
+    hiddenDescriptions: hiddenDescriptions.filter((row) => row.serverSeq <= nextSeq).map(({ walletId, key, hiddenAt }) => ({ walletId, key, hiddenAt }))
   };
   return c.json(response);
 });

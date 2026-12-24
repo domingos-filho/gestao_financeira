@@ -1,11 +1,13 @@
 import { TransactionType, type CategoryDto } from "@gf/shared";
 import { Repeat } from "lucide-react";
-import { formatDayHeading } from "@/lib/date";
+import { formatDayHeading, formatShortDay, toDateInput } from "@/lib/date";
 import type { TransactionLocal } from "@/lib/db";
 import { groupByDay, signedAmount } from "@/lib/finance";
+import { paymentStatus } from "@/lib/forecast";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { CategoryIcon } from "./category-icon";
+import { PayButton } from "./pay-button";
 import { useWallet } from "./wallet-layout";
 
 /** Receita em verde com "+". Despesa em tinta normal: gastar nao e erro, entao nao grita em vermelho. */
@@ -19,14 +21,26 @@ export function Amount({ row, className }: { row: Pick<TransactionLocal, "type" 
   );
 }
 
+/** Compra paga no proprio dia nao precisa dizer nada. */
+function Payment({ row }: { row: TransactionLocal }) {
+  const status = paymentStatus(row);
+  if (status === "overdue") return <span className="shrink-0 font-bold text-danger">· atrasado</span>;
+  if (status === "today") return <span className="shrink-0 font-bold text-warn">· vence hoje</span>;
+  if (status === "due") return <span className="shrink-0">· a pagar</span>;
+  const isBill = row.recurringExpenseId || row.installmentId;
+  if (!row.paidAt || (!isBill && toDateInput(row.paidAt) === toDateInput(row.occurredAt))) return null;
+  return <span className="shrink-0">· pago em {formatShortDay(row.paidAt)}</span>;
+}
+
 function Row({ row, category }: { row: TransactionLocal; category?: CategoryDto }) {
   const { canEdit, openTransaction } = useWallet();
+  const pays = canEdit && row.type === TransactionType.EXPENSE && !row.paidAt;
   const content = (
     <>
       <CategoryIcon icon={category?.icon} color={category?.color} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-base leading-snug">{row.description}</span>
-        <span className="flex items-center gap-1.5 text-xs text-muted">
+        <span className="flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-muted">
           <span className="truncate">{category?.name ?? "Sem categoria"}</span>
           {row.recurringExpenseId && (
             <>
@@ -35,19 +49,22 @@ function Row({ row, category }: { row: TransactionLocal; category?: CategoryDto 
             </>
           )}
           {row.installmentId && <span className="shrink-0">· {row.installmentNumber} de {row.installmentCount}</span>}
+          <Payment row={row} />
           {row.serverSeq === null && <span className="shrink-0">· a enviar</span>}
         </span>
       </span>
       <Amount row={row} />
     </>
   );
-  const className = "flex w-full items-center gap-3 px-4 py-2.5 text-left sm:px-5";
-  return canEdit ? (
-    <button type="button" onClick={() => openTransaction(row)} className={cn(className, "transition-colors duration-150 hover:bg-well focus-visible:-outline-offset-2")}>
-      {content}
-    </button>
-  ) : (
-    <div className={className}>{content}</div>
+  const className = cn("flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left sm:pl-5", pays ? "pr-3" : "pr-4 sm:pr-5");
+  if (!canEdit) return <div className={className}>{content}</div>;
+  return (
+    <div className={cn("flex items-center", pays && "pr-4 sm:pr-5")}>
+      <button type="button" onClick={() => openTransaction(row)} className={cn(className, "transition-colors duration-150 hover:bg-well focus-visible:-outline-offset-2")}>
+        {content}
+      </button>
+      {pays && <PayButton row={row} />}
+    </div>
   );
 }
 

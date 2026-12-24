@@ -74,7 +74,7 @@ export function SettingsPage() {
       <PageHeader title="Ajustes" />
       <div className="panel mt-5 divide-y divide-line">
         <Section title="Aparência"><ThemeToggle /></Section>
-        <Section title="Avisos de meta"><NotificationToggle /></Section>
+        <Section title="Avisos"><NotificationToggle /></Section>
         {user?.role === UserRole.ADMIN && (
           <Section title="Quem usa">
             <ul className="-my-2 divide-y divide-line">

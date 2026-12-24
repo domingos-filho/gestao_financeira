@@ -44,7 +44,9 @@ Escreva como quem conversa: "Entrou", "Saiu", "Vai sair". Botão diz o que faz (
 - Computador: menu lateral. Celular: barra inferior com o botão de lançar no centro.
 - Alvos de toque com 44 px nas ações principais.
 - Quatro telas: Início, Lançamentos, Próximos e Metas. Algo novo precisa caber em uma delas ou em Ajustes.
-- Lançar pede o mínimo: valor e categoria. O resto tem um padrão.
+- Lançar pede o mínimo: valor e categoria. O resto tem um padrão: compra com data até hoje entra como paga; conta fixa, parcela e data futura entram como a pagar.
+- Marcar como pago é um toque na própria linha, com "Desfazer". Outra data de pagamento fica dentro do lançamento.
+- Descrição sugere o que a família já escreveu. A lista se forma sozinha, e o X de cada item exclui dali sem mexer nos lançamentos.
 - Barra de gráfico sempre com o valor escrito.
 
 ## Evitar

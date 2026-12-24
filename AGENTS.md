@@ -20,7 +20,7 @@ Guia para trabalhar neste repositório: controle financeiro familiar, offline-fi
 
 - `apps/web/src/pages`: telas. `components`: peças. `lib`: sessão, sincronização, contas e datas.
 - `apps/web/public/_headers` e `_routes.json`: cabeçalhos do site e quais caminhos vão ao Worker.
-- `apps/api/src`: `index.ts` (roteador), `routes/`, `session.ts`, `rate-limit.ts`, `crypto.ts`, `schema.ts` (criação das tabelas), `goals.ts` (confere metas depois de cada envio), `web-push.ts` (notificações).
+- `apps/api/src`: `index.ts` (roteador), `routes/`, `session.ts`, `rate-limit.ts`, `crypto.ts`, `schema.ts` (criação das tabelas), `goals.ts` (confere metas depois de cada envio), `web-push.ts` (notificações), `bills.ts` (contas a pagar e lembrete diário, chamado pelo agendador do `wrangler.jsonc`).
 - Níveis de meta: `packages/shared/src/goals.ts`, usado pelo site e pela API. Previsão: `apps/web/src/lib/forecast.ts`.
 - O service worker é gerado por `apps/web/vite.config.ts`.
 - `wrangler.jsonc`: publicação (Worker, arquivos do site e banco D1). `npm run dev` usa o mesmo arquivo.

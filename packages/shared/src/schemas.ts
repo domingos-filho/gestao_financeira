@@ -32,6 +32,8 @@ export const TransactionPayloadSchema = z
     categoryId: uuid.nullable().optional(),
     counterpartyAccountId: uuid.nullable().optional(),
     deletedAt: isoDate.nullable().optional(),
+    /** Dia em que o gasto foi pago. Nulo: falta pagar. Ausente: versao antiga do app, que nao conhece o campo. */
+    paidAt: isoDate.nullable().optional(),
     recurringExpenseId: uuid.nullable().optional(),
     recurringMonth: monthKey.nullable().optional(),
     installmentId: uuid.nullable().optional(),
@@ -45,6 +47,9 @@ export const TransactionPayloadSchema = z
     }
     if (hasRecurringExpenseId && value.type !== TransactionType.EXPENSE) {
       ctx.addIssue({ code: "custom", message: "Recurring transactions must be expenses" });
+    }
+    if (value.paidAt && value.type !== TransactionType.EXPENSE) {
+      ctx.addIssue({ code: "custom", message: "Only expenses can be paid" });
     }
     const installment = [value.installmentId, value.installmentNumber, value.installmentCount].filter(Boolean).length;
     if (installment !== 0 && installment !== 3) {
@@ -76,6 +81,9 @@ export const RecurringExpensePayloadSchema = z.object({
   startMonth: monthKey,
   archivedAt: isoDate.nullable().optional()
 });
+
+/** Tira uma descricao da lista de sugestoes da carteira. Os lancamentos nao mudam. */
+export const HiddenDescriptionPayloadSchema = z.object({ id: uuid, walletId: uuid, description });
 
 export const SyncPushSchema = z.strictObject({
   deviceId: z.string().min(1).max(64),
@@ -168,4 +176,5 @@ export const UpdateUserSchema = z.strictObject({
 
 export type TransactionPayload = z.infer<typeof TransactionPayloadSchema>;
 export type RecurringExpensePayload = z.infer<typeof RecurringExpensePayloadSchema>;
+export type HiddenDescriptionPayload = z.infer<typeof HiddenDescriptionPayloadSchema>;
 export type SyncPushDto = z.infer<typeof SyncPushSchema>;
