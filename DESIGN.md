@@ -43,9 +43,10 @@ Escreva como quem conversa: "Entrou", "Saiu", "Vai sair". Botão diz o que faz (
 - Formulários abrem em um painel lateral; no celular, em tela cheia.
 - Computador: menu lateral. Celular: barra inferior com o botão de lançar no centro.
 - Alvos de toque com 44 px nas ações principais.
-- Quatro telas: Início, Lançamentos, Próximos e Metas. Algo novo precisa caber em uma delas ou em Ajustes.
+- Quatro telas no menu: Início, Lançamentos, Próximos e Metas. A Análise abre pelo Início e por Lançamentos (no computador, também pelo menu). Algo novo precisa caber em uma delas ou em Ajustes.
+- Análise responde três perguntas: quanto, para onde e o que mudou. No máximo quatro frases, todas calculadas com os lançamentos, sem julgar. Mês em andamento se compara com o mesmo período do anterior.
 - Lançar pede o mínimo: valor e categoria. O resto tem um padrão: compra com data até hoje entra como paga; conta fixa, parcela e data futura entram como a pagar.
-- Marcar como pago é um toque na própria linha, com "Desfazer". Outra data de pagamento fica dentro do lançamento.
+- Marcar como pago é um toque na própria linha, com "Desfazer". Outra data de pagamento fica dentro do lançamento. No celular, o valor dessas linhas desce para a segunda linha, para o nome da conta caber.
 - Descrição sugere o que a família já escreveu. A lista se forma sozinha, e o X de cada item exclui dali sem mexer nos lançamentos.
 - Barra de gráfico sempre com o valor escrito.
 

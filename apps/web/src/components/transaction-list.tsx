@@ -24,12 +24,12 @@ export function Amount({ row, className }: { row: Pick<TransactionLocal, "type" 
 /** Compra paga no proprio dia nao precisa dizer nada. */
 function Payment({ row }: { row: TransactionLocal }) {
   const status = paymentStatus(row);
-  if (status === "overdue") return <span className="shrink-0 font-bold text-danger">· atrasado</span>;
-  if (status === "today") return <span className="shrink-0 font-bold text-warn">· vence hoje</span>;
-  if (status === "due") return <span className="shrink-0">· a pagar</span>;
+  if (status === "overdue") return <span className="shrink-0 font-bold text-danger">atrasado</span>;
+  if (status === "today") return <span className="shrink-0 font-bold text-warn">vence hoje</span>;
+  if (status === "due") return <span className="shrink-0">a pagar</span>;
   const isBill = row.recurringExpenseId || row.installmentId;
   if (!row.paidAt || (!isBill && toDateInput(row.paidAt) === toDateInput(row.occurredAt))) return null;
-  return <span className="shrink-0">· pago em {formatShortDay(row.paidAt)}</span>;
+  return <span className="shrink-0">pago em {formatShortDay(row.paidAt)}</span>;
 }
 
 function Row({ row, category }: { row: TransactionLocal; category?: CategoryDto }) {
@@ -40,20 +40,22 @@ function Row({ row, category }: { row: TransactionLocal; category?: CategoryDto 
       <CategoryIcon icon={category?.icon} color={category?.color} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-base leading-snug">{row.description}</span>
-        <span className="flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-muted">
-          <span className="truncate">{category?.name ?? "Sem categoria"}</span>
-          {row.recurringExpenseId && (
-            <>
-              <Repeat className="h-3 w-3 shrink-0" aria-hidden />
-              <span className="shrink-0">fixa</span>
-            </>
-          )}
-          {row.installmentId && <span className="shrink-0">· {row.installmentNumber} de {row.installmentCount}</span>}
+        <span className="flex items-center gap-2 overflow-hidden whitespace-nowrap text-xs text-muted">
+          {pays && <Amount row={row} className="shrink-0 text-sm text-ink sm:hidden" />}
+          {/* O que importa vem primeiro: se faltar espaco, quem encolhe e a categoria, que ja tem o icone. */}
           <Payment row={row} />
-          {row.serverSeq === null && <span className="shrink-0">· a enviar</span>}
+          {row.recurringExpenseId && (
+            <span className="flex shrink-0 items-center gap-1">
+              <Repeat className="h-3 w-3" aria-hidden />
+              fixa
+            </span>
+          )}
+          {row.installmentId && <span className="min-w-6 truncate">{row.installmentNumber}/{row.installmentCount}</span>}
+          {row.serverSeq === null && <span className="shrink-0">a enviar</span>}
+          <span className="min-w-0 truncate">{category?.name ?? "Sem categoria"}</span>
         </span>
       </span>
-      <Amount row={row} />
+      <Amount row={row} className={pays ? "hidden sm:inline" : undefined} />
     </>
   );
   const className = cn("flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left sm:pl-5", pays ? "pr-3" : "pr-4 sm:pr-5");

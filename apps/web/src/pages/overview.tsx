@@ -1,5 +1,5 @@
 import { GoalLevel } from "@gf/shared";
-import { AlertTriangle, CheckCircle2, ChevronRight, Plus } from "lucide-react";
+import { AlertTriangle, ChartNoAxesColumn, CheckCircle2, ChevronRight, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { CategoryIcon } from "@/components/category-icon";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, RowsSkeleton } from "@/components/ui/page";
 import { UpcomingList } from "@/components/upcoming-list";
 import { useWallet, useWalletData } from "@/components/wallet-layout";
+import { analyzeMonth, buildInsights } from "@/lib/analysis";
 import { currentMonth, formatMonth, toDateInput } from "@/lib/date";
 import { forecast, monthSummary, paymentStatus, unpaidFromBefore, type UpcomingItem } from "@/lib/forecast";
 import { buildGoals } from "@/lib/goals";
@@ -101,6 +102,7 @@ export function OverviewPage() {
   const [thisMonth, nextMonth] = forecast(data.transactions, data.recurring, data.removed, 2);
   const unpaid = [...unpaidFromBefore(data.transactions), ...(thisMonth?.items ?? [])];
   const bills = [...unpaid, ...(nextMonth?.items ?? [])].slice(0, 5);
+  const [insight] = buildInsights(analyzeMonth(data.transactions, data.categories, currentMonth()));
   const recent = data.transactions.filter((row) => toDateInput(row.occurredAt) <= today).sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
 
   return (
@@ -114,6 +116,16 @@ export function OverviewPage() {
           </Button>
         )}
       </div>
+      {data.transactions.length > 0 && (
+        <Link to={`${base}/analysis`} className="panel flex min-h-16 items-center gap-3 py-2.5 pl-4 pr-2 hover:bg-well sm:pl-5">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded bg-action-soft text-action"><ChartNoAxesColumn className="h-5 w-5" aria-hidden /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-base font-bold leading-snug">Análise de gastos</span>
+            <span className="block text-muted">{insight?.title ?? "Veja para onde vai o dinheiro."}</span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+        </Link>
+      )}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <Block title={alerts.length ? "Metas que pedem atenção" : "Metas"} to={`${base}/goals`}>
           {goals.length ? (

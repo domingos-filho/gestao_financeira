@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CategoryPicker } from "@/components/category-picker";
 import { CategoryIcon } from "@/components/category-icon";
+import { MonthBars } from "@/components/month-bars";
 import { MoneyInput } from "@/components/money-input";
 import { Button } from "@/components/ui/button";
 import { Field, FormError } from "@/components/ui/field";
@@ -11,7 +12,7 @@ import { useWallet, useWalletData } from "@/components/wallet-layout";
 import { currentMonth, formatMonth } from "@/lib/date";
 import type { RecurringExpenseLocal } from "@/lib/db";
 import { forecast, openInstallments, unpaidFromBefore } from "@/lib/forecast";
-import { formatMoney, formatMoneyCompact } from "@/lib/money";
+import { formatMoney } from "@/lib/money";
 import { stopRecurringExpense, updateRecurringExpense } from "@/lib/sync";
 import { useSync } from "@/lib/sync-engine";
 import { useToast } from "@/lib/toast";
@@ -78,7 +79,6 @@ export function UpcomingPage() {
   const months = forecast(data.transactions, data.recurring, data.removed);
   const current = months.find((entry) => entry.month === selected) ?? months[0];
   const late = unpaidFromBefore(data.transactions);
-  const highest = Math.max(1, ...months.map((entry) => entry.totalCents));
   const rules = data.recurring.filter((entry) => !entry.archivedAt).sort((a, b) => a.dayOfMonth - b.dayOfMonth);
   const plans = openInstallments(data.transactions);
   const byId = new Map(data.categories.map((category) => [category.id, category]));
@@ -109,27 +109,7 @@ export function UpcomingPage() {
         </section>
       )}
       <section className="panel mt-4 overflow-hidden pb-2">
-        <div role="group" aria-label="Previsão por mês" className="grid grid-cols-6 gap-1 px-3 pt-4 sm:gap-3 sm:px-5">
-          {months.map((entry) => {
-            const active = entry === current;
-            return (
-              <button
-                key={entry.month}
-                type="button"
-                aria-pressed={active}
-                aria-label={`${formatMonth(entry.month)}: ${formatMoney(entry.totalCents)}`}
-                onClick={() => setSelected(entry.month)}
-                className="group rounded pb-1 text-center"
-              >
-                <span className={`block text-xs ${active ? "font-bold" : "text-muted"}`}>{formatMoneyCompact(entry.totalCents)}</span>
-                <span className="mt-1 flex h-24 items-end justify-center">
-                  <span className={`w-full max-w-10 rounded-t-sm transition-colors duration-150 ${active ? "bg-action" : "bg-well group-hover:bg-control"}`} style={{ height: `${Math.max(3, (entry.totalCents / highest) * 100)}%` }} />
-                </span>
-                <span className={`mt-1.5 block text-xs ${active ? "font-bold text-action" : "text-muted"}`}>{formatMonth(entry.month, "short")}</span>
-              </button>
-            );
-          })}
-        </div>
+        <MonthBars label="Previsão por mês" months={months} selected={current?.month} onSelect={setSelected} />
         {current && (
           <>
             <h2 className="mt-3 flex items-baseline justify-between gap-4 border-t border-line px-4 pb-1 pt-4 sm:px-5" aria-live="polite">

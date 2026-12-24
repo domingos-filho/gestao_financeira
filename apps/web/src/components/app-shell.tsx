@@ -2,7 +2,7 @@ import { ChevronDown, Plus, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { WalletLocal } from "@/lib/db";
-import { isRouteActive, lastWallet, walletNav, type NavItem } from "@/lib/navigation";
+import { analysisNav, isRouteActive, lastWallet, walletNav, type NavItem } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { useWallets } from "@/lib/wallets";
 import { BrandMark } from "./brand-logo";
@@ -75,6 +75,7 @@ export function AppShell({ wallet: opened, syncStatus, syncNotice, onCreate, goa
   // Em Ajustes nao ha carteira aberta, mas o menu continua levando de volta para a ultima.
   const wallet = opened ?? wallets.find((entry) => entry.id === lastWallet());
   const items = wallet ? walletNav(wallet.id).map((item) => ({ ...item, active: isRouteActive(pathname, item.href), attention: item.label === "Metas" && goalsNeedAttention })) : [];
+  const analysis = wallet && analysisNav(wallet.id);
   const settings = { href: "/settings", label: "Ajustes", Icon: Settings, active: pathname === "/settings" };
 
   return (
@@ -95,6 +96,7 @@ export function AppShell({ wallet: opened, syncStatus, syncNotice, onCreate, goa
           {items.map((item) => (
             <RailLink key={item.href} {...item} />
           ))}
+          {analysis && <RailLink {...analysis} active={isRouteActive(pathname, analysis.href)} />}
         </nav>
         <nav aria-label="Conta" className="mt-auto">
           <RailLink {...settings} />

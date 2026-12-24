@@ -3,6 +3,7 @@ import { RequireAuth } from "./components/require-auth";
 import { WalletLayout } from "./components/wallet-layout";
 import { AuthProvider } from "./lib/auth";
 import { ToastProvider } from "./lib/toast";
+import { AnalysisPage } from "@/pages/analysis";
 import { CategoriesPage } from "./pages/categories";
 import { GoalsPage } from "./pages/goals";
 import { LoginPage } from "./pages/login";
@@ -29,6 +30,7 @@ export function App() {
               <Route path="/wallets/:walletId" element={<WalletLayout />}>
                 <Route index element={<OverviewPage />} />
                 <Route path="transactions" element={<TransactionsPage />} />
+                <Route path="analysis" element={<AnalysisPage />} />
                 <Route path="upcoming" element={<UpcomingPage />} />
                 <Route path="goals" element={<GoalsPage />} />
                 <Route path="categories" element={<CategoriesPage />} />

@@ -1,4 +1,4 @@
-import { CalendarClock, Home, List, Target, type LucideIcon } from "lucide-react";
+import { CalendarClock, ChartNoAxesColumn, Home, List, Target, type LucideIcon } from "lucide-react";
 
 export function isRouteActive(pathname: string, href: string) {
   return pathname === href;
@@ -15,6 +15,9 @@ export function walletNav(walletId: string): NavItem[] {
     { href: `${base}/goals`, label: "Metas", Icon: Target }
   ];
 }
+
+/** Na barra do celular so cabem quatro: la, a analise abre pelo Inicio e por Lancamentos. */
+export const analysisNav = (walletId: string): NavItem => ({ href: `/wallets/${walletId}/analysis`, label: "Análise", Icon: ChartNoAxesColumn });
 
 const LAST_WALLET = "uniconta.wallet";
 export const rememberWallet = (id: string) => window.localStorage.setItem(LAST_WALLET, id);
