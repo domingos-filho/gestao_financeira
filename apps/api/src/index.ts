@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { rememberOrigin, remindBills } from "./bills";
 import { findConfigProblems, type AppEnv } from "./env";
 import { ApiError, logSecurity } from "./http";
 import { limitInMemory, normalizeIp } from "./rate-limit";
@@ -44,6 +45,7 @@ api.use(async (c, next) => {
     return c.json({ code: "SETUP_REQUIRED", message: "Falta configurar o aplicativo na Cloudflare.", missing }, 503);
   }
   await ensureReady(c.env);
+  await rememberOrigin(c.env.DB, new URL(c.req.url).origin);
   await next();
 });
 
@@ -70,5 +72,11 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === "/api" || pathname.startsWith("/api/")) return api.fetch(request, env, ctx);
     return env.ASSETS ? env.ASSETS.fetch(request) : new Response("Not found", { status: 404 });
+  },
+  /** Horario em wrangler.jsonc. */
+  async scheduled(_controller, env) {
+    if (findConfigProblems(env).length) return;
+    await ensureReady(env);
+    await remindBills(env);
   }
 } satisfies ExportedHandler<AppEnv["Bindings"]>;

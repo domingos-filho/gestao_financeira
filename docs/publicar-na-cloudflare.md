@@ -64,20 +64,20 @@ Se as publicações de outras branches estiverem ligadas em **Settings > Build**
 
 ## Alternativa: zip pela Cloudflare Pages
 
-`npm run package:cloudflare` gera `release/uniconta-cloudflare.zip`, para arrastar em um projeto **Pages**. Nesse caso, ligue o banco em **Settings > Bindings** com o nome `DB`, cadastre os mesmos segredos e envie o zip outra vez.
+`npm run package:cloudflare` gera `release/uniconta-cloudflare.zip`, para arrastar em um projeto **Pages**. Nesse caso, ligue o banco em **Settings > Bindings** com o nome `DB`, cadastre os mesmos segredos e envie o zip outra vez. A Pages não tem agendador: por ela, o lembrete diário das contas não funciona.
 
 ## Instalar no celular
 
 - Android: abra no Chrome, menu **⋮ > Instalar app**.
 - iPhone: abra no Safari, **Compartilhar > Adicionar à Tela de Início**.
 
-## Receber avisos de meta no celular
+## Receber avisos no celular
 
 1. Instale o app como acima. **No iPhone isso é obrigatório**, com iOS 16.4 ou mais novo: a Apple só libera notificações para o app na Tela de Início.
-2. Abra pelo ícone, entre e vá em **Ajustes > Avisos de meta > Ativar avisos**.
+2. Abra pelo ícone, entre e vá em **Ajustes > Avisos > Ativar avisos**.
 3. Aceite o pedido do aparelho. Repita em cada celular.
 
-Quem faz o lançamento vê o aviso na própria tela; a notificação vai para os outros aparelhos da carteira. Nada precisa ser configurado na Cloudflare.
+Quem faz o lançamento vê o aviso na própria tela; a notificação vai para os outros aparelhos da carteira. Contas que vencem hoje ou amanhã e contas atrasadas geram um lembrete por dia, às 8h de Brasília, até alguém marcar como pagas. O horário está em `triggers`, no `wrangler.jsonc` (em UTC). Nada precisa ser configurado na Cloudflare.
 
 ## Mais proteção (recomendado)
 

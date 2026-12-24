@@ -17,7 +17,7 @@ export function TransactionsPage() {
   const { canEdit, openTransaction } = useWallet();
   const data = useWalletData();
   const [month, setMonth] = useState(currentMonth);
-  const [type, setType] = useState<"ALL" | TransactionType>("ALL");
+  const [type, setType] = useState<"ALL" | "UNPAID" | TransactionType>("ALL");
   const [search, setSearch] = useState("");
 
   const names = new Map(data?.categories.map((category) => [category.id, category.name]));
@@ -25,7 +25,7 @@ export function TransactionsPage() {
   const rows = (data?.transactions ?? []).filter(
     (row) =>
       row.occurredAt.startsWith(month) &&
-      (type === "ALL" || row.type === type) &&
+      (type === "ALL" || (type === "UNPAID" ? row.type === TransactionType.EXPENSE && !row.paidAt : row.type === type)) &&
       (!query || plain(`${row.description} ${names.get(row.categoryId ?? "") ?? ""}`).includes(query))
   );
 
@@ -40,19 +40,20 @@ export function TransactionsPage() {
           </Button>
         )}
       </PageHeader>
-      <div className="mt-4 grid gap-3 md:grid-cols-[1fr_20rem]">
+      <div className="mt-4 grid gap-3 md:grid-cols-[1fr_24rem]">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-muted" aria-hidden />
           <input type="search" aria-label="Buscar por descrição ou categoria" placeholder="Buscar por descrição ou categoria" className="field pl-10" value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
         <Segmented
-          label="Tipo"
+          label="Mostrar"
           value={type}
           onChange={setType}
           options={[
             { value: "ALL", label: "Todos" },
             { value: TransactionType.EXPENSE, label: "Gastos" },
-            { value: TransactionType.INCOME, label: "Receitas" }
+            { value: TransactionType.INCOME, label: "Receitas" },
+            { value: "UNPAID", label: "A pagar" }
           ]}
         />
       </div>

@@ -13,6 +13,8 @@
     // So a API passa pelo Worker; o resto e servido direto como arquivo.
     "run_worker_first": ["/api/*"]
   },
+  // Lembrete das contas a pagar: todo dia as 8h de Brasilia (11h UTC).
+  "triggers": { "crons": ["0 11 * * *"] },
   "d1_databases": [
     // ID do banco: painel > D1 > uniconta > Database ID. Nao e segredo.
     { "binding": "DB", "database_name": "uniconta", "database_id": "c2f7c863-f01c-496d-acf1-7d8babdf8a41" }

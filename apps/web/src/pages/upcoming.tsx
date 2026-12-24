@@ -10,7 +10,7 @@ import { UpcomingList } from "@/components/upcoming-list";
 import { useWallet, useWalletData } from "@/components/wallet-layout";
 import { currentMonth, formatMonth } from "@/lib/date";
 import type { RecurringExpenseLocal } from "@/lib/db";
-import { forecast, openInstallments } from "@/lib/forecast";
+import { forecast, openInstallments, unpaidFromBefore } from "@/lib/forecast";
 import { formatMoney, formatMoneyCompact } from "@/lib/money";
 import { stopRecurringExpense, updateRecurringExpense } from "@/lib/sync";
 import { useSync } from "@/lib/sync-engine";
@@ -77,12 +77,13 @@ export function UpcomingPage() {
 
   const months = forecast(data.transactions, data.recurring, data.removed);
   const current = months.find((entry) => entry.month === selected) ?? months[0];
+  const late = unpaidFromBefore(data.transactions);
   const highest = Math.max(1, ...months.map((entry) => entry.totalCents));
   const rules = data.recurring.filter((entry) => !entry.archivedAt).sort((a, b) => a.dayOfMonth - b.dayOfMonth);
   const plans = openInstallments(data.transactions);
   const byId = new Map(data.categories.map((category) => [category.id, category]));
 
-  if (!rules.length && months.every((entry) => !entry.items.length)) {
+  if (!rules.length && !late.length && months.every((entry) => !entry.items.length)) {
     return (
       <>
         <PageHeader title="Próximos gastos" />
@@ -98,6 +99,15 @@ export function UpcomingPage() {
   return (
     <>
       <PageHeader title="Próximos gastos" />
+      {late.length > 0 && (
+        <section className="panel mt-4 overflow-hidden pb-2">
+          <h2 className="flex items-baseline justify-between gap-4 px-4 pb-1 pt-4 sm:px-5">
+            <span className="text-base font-bold">Ficou sem pagar em meses anteriores</span>
+            <span className="text-lg font-bold">{formatMoney(late.reduce((sum, item) => sum + item.amountCents, 0))}</span>
+          </h2>
+          <UpcomingList items={late} categories={data.categories} canPay={canEdit} onOpen={canEdit ? (item) => openTransaction(item.row) : undefined} />
+        </section>
+      )}
       <section className="panel mt-4 overflow-hidden pb-2">
         <div role="group" aria-label="Previsão por mês" className="grid grid-cols-6 gap-1 px-3 pt-4 sm:gap-3 sm:px-5">
           {months.map((entry) => {
@@ -123,19 +133,19 @@ export function UpcomingPage() {
         {current && (
           <>
             <h2 className="mt-3 flex items-baseline justify-between gap-4 border-t border-line px-4 pb-1 pt-4 sm:px-5" aria-live="polite">
-              <span className="text-base font-bold">{current.month === currentMonth() ? `Falta sair em ${formatMonth(current.month, "name")}` : formatMonth(current.month).replace(/^./, (letter) => letter.toUpperCase())}</span>
+              <span className="text-base font-bold">{current.month === currentMonth() ? `Falta pagar em ${formatMonth(current.month, "name")}` : formatMonth(current.month).replace(/^./, (letter) => letter.toUpperCase())}</span>
               <span className="text-lg font-bold">{formatMoney(current.totalCents)}</span>
             </h2>
             {current.items.length ? (
-              <UpcomingList items={current.items} categories={data.categories} onOpen={canEdit ? (item) => (item.row ? openTransaction(item.row) : item.rule && setRule(item.rule)) : undefined} />
+              <UpcomingList items={current.items} categories={data.categories} canPay={canEdit} onOpen={canEdit ? (item) => (item.row ? openTransaction(item.row) : item.rule && setRule(item.rule)) : undefined} />
             ) : (
-              <p className="px-4 py-3 text-muted sm:px-5">Nada mais previsto para este mês.</p>
+              <p className="px-4 py-3 text-muted sm:px-5">{current.month === currentMonth() ? "Tudo pago neste mês." : "Nada previsto para este mês."}</p>
             )}
           </>
         )}
       </section>
 
-      <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         {rules.length > 0 && (
           <section className="panel overflow-hidden pb-2">
             <h2 className="flex items-baseline justify-between gap-4 px-4 pb-1 pt-4 sm:px-5">

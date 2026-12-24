@@ -1,14 +1,16 @@
-import { MAX_AMOUNT_CENTS, MAX_DESCRIPTION_LENGTH, MAX_INSTALLMENTS, TransactionType } from "@gf/shared";
+import { MAX_AMOUNT_CENTS, MAX_INSTALLMENTS, TransactionType } from "@gf/shared";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { dateInputToIso, toDateInput } from "@/lib/date";
 import type { TransactionLocal } from "@/lib/db";
+import { descriptionOptions } from "@/lib/descriptions";
 import { formatMoney } from "@/lib/money";
-import { createInstallments, createRecurringExpense, createTransaction, deleteInstallmentsFrom, deleteTransaction, restoreTransaction, updateTransaction } from "@/lib/sync";
+import { createInstallments, createRecurringExpense, createTransaction, deleteInstallmentsFrom, deleteTransaction, hideDescription, restoreTransaction, updateTransaction } from "@/lib/sync";
 import { useSync } from "@/lib/sync-engine";
 import { useToast } from "@/lib/toast";
 import { CategoryPicker } from "./category-picker";
+import { DescriptionInput } from "./description-input";
 import { MoneyInput } from "./money-input";
 import { Button } from "./ui/button";
 import { Field, FormError } from "./ui/field";
@@ -30,6 +32,9 @@ export function TransactionForm({ row, onClose }: { row?: TransactionLocal; onCl
   const [day, setDay] = useState(row ? toDateInput(row.occurredAt) : toDateInput());
   const [repeat, setRepeat] = useState<Repeat>("once");
   const [count, setCount] = useState("");
+  // Nulo: ninguem mexeu. Compra ate hoje ja foi paga; conta fixa e parcela so quando a pessoa disser.
+  const [paidChoice, setPaidChoice] = useState<boolean | null>(row?.type === TransactionType.EXPENSE ? Boolean(row.paidAt) : null);
+  const [paidDayChoice, setPaidDayChoice] = useState(row?.paidAt ? toDateInput(row.paidAt) : null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,7 +42,11 @@ export function TransactionForm({ row, onClose }: { row?: TransactionLocal; onCl
   const isExpense = type === TransactionType.EXPENSE;
   const kind = isExpense && !row ? repeat : "once";
   const installments = Number(count);
-  const validCount = installments >= 2 && installments <= MAX_INSTALLMENTS && installments <= cents;
+  const validCount = installments >= 2 && installments <= MAX_INSTALLMENTS;
+  const today = toDateInput();
+  const paid = paidChoice ?? (kind === "once" && day <= today);
+  const paidDay = paidDayChoice ?? (row || day > today ? today : day);
+  const suggestions = data ? descriptionOptions(data, type) : [];
   const categories = (data?.categories ?? [])
     .filter((category) => String(category.type) === String(type) && (!category.archivedAt || category.id === categoryId))
     .sort((a, b) => a.sortOrder - b.sortOrder);
@@ -67,6 +76,9 @@ export function TransactionForm({ row, onClose }: { row?: TransactionLocal; onCl
     if (cents > MAX_AMOUNT_CENTS) next.cents = "O valor é alto demais.";
     if (!text) next.description = "Escreva algo ou escolha uma categoria.";
     if (!occurredAt) next.day = "Escolha uma data.";
+    const paidAt = isExpense && paid ? dateInputToIso(paidDay) : null;
+    if (isExpense && paid && !paidAt) next.paidDay = "Escolha a data do pagamento.";
+    if (paidAt && paidDay > today) next.paidDay = "A data do pagamento não pode ser depois de hoje.";
     if (kind === "installments" && !validCount) next.count = `Informe de 2 a ${MAX_INSTALLMENTS} parcelas.`;
     setErrors(next);
     if (Object.keys(next).length || !occurredAt) return;
@@ -78,12 +90,13 @@ export function TransactionForm({ row, onClose }: { row?: TransactionLocal; onCl
       amountCents: cents,
       occurredAt,
       description: text,
-      categoryId: categoryId || null
+      categoryId: categoryId || null,
+      paidAt
     };
     void run(
       () => {
         if (row) return updateTransaction(row, input);
-        if (kind === "monthly") return createRecurringExpense({ ...input, dayOfMonth: Number(day.slice(8)), startMonth: day.slice(0, 7) });
+        if (kind === "monthly") return createRecurringExpense({ ...input, dayOfMonth: Number(day.slice(8)), startMonth: day.slice(0, 7) }, paidAt);
         if (kind === "installments") return createInstallments(input, installments);
         return createTransaction(input);
       },
@@ -138,7 +151,7 @@ export function TransactionForm({ row, onClose }: { row?: TransactionLocal; onCl
           { value: TransactionType.INCOME, label: "Receita" }
         ]}
       />
-      <Field label={kind === "installments" ? "Valor total da compra" : "Valor"} error={errors.cents}>
+      <Field label={kind === "installments" ? "Valor da parcela" : "Valor"} error={errors.cents}>
         <MoneyInput cents={cents} onCentsChange={setCents} autoFocus={!row} className="h-16 pl-12 text-xl font-bold" />
       </Field>
       {!row && isExpense && (
@@ -154,7 +167,7 @@ export function TransactionForm({ row, onClose }: { row?: TransactionLocal; onCl
             ]}
           />
           {kind === "installments" && (
-            <Field label="Número de parcelas" error={errors.count} hint={validCount ? `${installments} vezes de ${formatMoney(Math.floor(cents / installments))}` : undefined}>
+            <Field label="Número de parcelas" error={errors.count} hint={validCount && cents ? `${installments} vezes de ${formatMoney(cents)}. Total: ${formatMoney(cents * installments)}` : undefined}>
               <input className="field" inputMode="numeric" value={count} onChange={(event) => setCount(event.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="Ex.: 10" />
             </Field>
           )}
@@ -163,11 +176,39 @@ export function TransactionForm({ row, onClose }: { row?: TransactionLocal; onCl
       )}
       <CategoryPicker categories={categories} value={categoryId} onChange={setCategoryId} />
       <Field label="Descrição" error={errors.description} hint="Opcional se você escolheu a categoria.">
-        <input className="field" value={description} maxLength={MAX_DESCRIPTION_LENGTH} onChange={(event) => setDescription(event.target.value)} placeholder={isExpense ? "Ex.: feira da semana" : "Ex.: salário"} autoComplete="off" />
+        <DescriptionInput
+          value={description}
+          options={suggestions}
+          onValueChange={setDescription}
+          onPick={(option) => {
+            setDescription(option.text);
+            if (!categoryId && categories.some((category) => category.id === option.categoryId)) setCategoryId(option.categoryId ?? "");
+          }}
+          onRemove={(option) => void hideDescription(wallet.id, option.text).then(() => runSync())}
+          placeholder={isExpense ? "Ex.: feira da semana" : "Ex.: salário"}
+        />
       </Field>
       <Field label={kind === "installments" ? "Data da primeira parcela" : "Data"} error={errors.day}>
         <input type="date" className="field" value={day} onChange={(event) => setDay(event.target.value)} />
       </Field>
+      {isExpense && (
+        <div className="grid gap-4">
+          <Segmented
+            label="Pagamento"
+            value={paid ? "paid" : "unpaid"}
+            onChange={(value) => setPaidChoice(value === "paid")}
+            options={[
+              { value: "paid", label: "Já paguei" },
+              { value: "unpaid", label: "Falta pagar" }
+            ]}
+          />
+          {paid && (
+            <Field label="Pago em" error={errors.paidDay} hint={kind === "installments" ? "As outras parcelas que já venceram também entram como pagas." : kind === "monthly" ? "Vale só para este mês. Nos próximos, você confirma quando pagar." : undefined}>
+              <input type="date" className="field" value={paidDay} max={today} onChange={(event) => setPaidDayChoice(event.target.value)} />
+            </Field>
+          )}
+        </div>
+      )}
       {ruleActive && (
         <p className="rounded bg-well px-4 py-3">
           É uma conta fixa. A mudança vale só para este mês. Para mudar todos,{" "}

@@ -21,6 +21,7 @@ export const row = (changes: Partial<TransactionLocal> = {}): TransactionLocal =
   installmentNumber: null,
   installmentCount: null,
   deletedAt: null,
+  paidAt: null,
   createdAt: "2026-07-10T12:00:00.000Z",
   updatedAt: "2026-07-10T12:00:00.000Z",
   serverSeq: null,

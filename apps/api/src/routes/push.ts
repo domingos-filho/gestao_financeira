@@ -1,5 +1,6 @@
 import { goalAlertText, PushSubscriptionSchema, UserRole } from "@gf/shared";
 import { Hono } from "hono";
+import { billsText, pendingBills } from "../bills";
 import { sha256 } from "../crypto";
 import type { AppEnv } from "../env";
 import { todayInBrazil } from "../goals";
@@ -54,6 +55,13 @@ push.get("/message", async (c) => {
     .bind(todayInBrazil().slice(0, 7), user.id, user.role === UserRole.ADMIN ? 1 : 0)
     .all<{ name: string; walletId: string; level: number; alertedAt: number }>();
   const [latest] = rows.results;
+  const reminded = await c.env.DB.prepare("SELECT value FROM app_meta WHERE key = 'bills_reminded_at'").first<{ value: string }>();
+  // O toque chega vazio: vale o assunto mais recente.
+  if (Number(reminded?.value ?? 0) > (latest?.alertedAt ?? 0)) {
+    const today = todayInBrazil();
+    const bills = await pendingBills(c.env.DB, today, user.role === UserRole.ADMIN ? null : user.id);
+    if (bills[0]) return c.json({ body: billsText(bills, today), url: `/wallets/${bills[0].walletId}/upcoming`, tag: "contas" });
+  }
   if (!latest) return c.json({ body: "Confira suas metas do mês.", url: "/" });
   const together = rows.results.filter((row) => row.alertedAt === latest.alertedAt && row.walletId === latest.walletId);
   return c.json({ body: `${together.map((row) => goalAlertText(row.name, row.level)).join(". ")}.`, url: `/wallets/${latest.walletId}/goals` });

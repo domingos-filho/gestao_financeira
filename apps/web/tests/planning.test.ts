@@ -1,7 +1,7 @@
 import { GoalLevel, TransactionType } from "@gf/shared";
 import { describe, expect, it } from "vitest";
 import type { RecurringExpenseLocal } from "../src/lib/db";
-import { forecast, monthSummary, occurrenceKey, openInstallments } from "../src/lib/forecast";
+import { forecast, monthSummary, occurrenceKey, openInstallments, paymentStatus, unpaidFromBefore } from "../src/lib/forecast";
 import { averageSpending, buildGoals } from "../src/lib/goals";
 import { ACCOUNT, category, row, WALLET } from "./helpers";
 
@@ -26,21 +26,28 @@ describe("previsao", () => {
     expect(july).toMatchObject({ totalCents: 160000, items: [{ row: launched, rule: { id: "regra" } }] });
     expect(august?.items).toHaveLength(0);
   });
-  it("shows only what is still to come: not today, not income, not stopped bills", () => {
-    const rows = [row({ occurredAt: at(TODAY) }), row({ type: TransactionType.INCOME, occurredAt: at("2026-07-20") }), row({ occurredAt: at("2026-07-16"), amountCents: 700 })];
+  it("shows only what is unpaid, late included: not income, not stopped bills", () => {
+    const rows = [row({ occurredAt: at(TODAY), paidAt: at(TODAY) }), row({ occurredAt: at("2026-07-25"), paidAt: at("2026-07-14") }), row({ occurredAt: at("2026-07-02"), amountCents: 50 }), row({ type: TransactionType.INCOME, occurredAt: at("2026-07-20") }), row({ occurredAt: at("2026-07-16"), amountCents: 700 })];
     const [july] = forecast(rows, [rule({ archivedAt: at("2026-07-01") }), rule({ id: "paga", dayOfMonth: 5 }), rule({ id: "futura", startMonth: "2026-09" })], none, 1, TODAY);
-    expect(july?.totalCents).toBe(700);
+    expect(july?.totalCents).toBe(750);
   });
   it("crosses the year", () => {
     expect(forecast([], [], none, 3, "2026-12-22").map((entry) => entry.month)).toEqual(["2026-12", "2027-01", "2027-02"]);
   });
   it("summarizes purchases with installments left", () => {
-    const parts = [1, 2, 3, 4].map((number) => row({ installmentId: "tv", installmentNumber: number, installmentCount: 4, amountCents: 500, occurredAt: at(`2026-0${number + 5}-20`) }));
-    expect(openInstallments(parts, TODAY)).toMatchObject([{ id: "tv", left: 3, count: 4, remainingCents: 1500, lastAt: at("2026-09-20"), next: { installmentNumber: 2 } }]);
-    expect(openInstallments(parts, "2026-09-20")).toEqual([]);
+    const parts = [1, 2, 3, 4].map((number) => row({ installmentId: "tv", installmentNumber: number, installmentCount: 4, amountCents: 500, occurredAt: at(`2026-0${number + 5}-20`), paidAt: number === 1 ? at("2026-06-20") : null }));
+    expect(openInstallments(parts)).toMatchObject([{ id: "tv", left: 3, count: 4, remainingCents: 1500, lastAt: at("2026-09-20"), next: { installmentNumber: 2 } }]);
+    expect(openInstallments(parts.map((part) => ({ ...part, paidAt: at(TODAY) })))).toEqual([]);
   });
-  it("discounts what is still due from what is free", () => {
-    const rows = [row({ type: TransactionType.INCOME, amountCents: 9000 }), row(), row({ occurredAt: at("2026-07-20"), amountCents: 3000 }), row({ occurredAt: at("2026-08-20") })];
+  it("tells late, today and future bills apart, and keeps older ones in sight", () => {
+    const status = (day: string, paidAt: string | null = null) => paymentStatus(row({ occurredAt: at(day), paidAt }), TODAY);
+    expect([status("2026-07-14"), status(TODAY), status("2026-07-16"), status("2026-07-14", at(TODAY))]).toEqual(["overdue", "today", "due", "paid"]);
+    expect(paymentStatus(row({ type: TransactionType.INCOME }), TODAY)).toBeNull();
+    const old = row({ occurredAt: at("2026-05-10") });
+    expect(unpaidFromBefore([row(), old, row({ occurredAt: at("2026-06-10"), paidAt: at("2026-06-12") })], TODAY).map((item) => item.key)).toEqual([old.id]);
+  });
+  it("discounts what is still unpaid from what is free", () => {
+    const rows = [row({ type: TransactionType.INCOME, amountCents: 9000 }), row({ paidAt: at("2026-07-11") }), row({ occurredAt: at("2026-07-20"), amountCents: 3000 }), row({ occurredAt: at("2026-08-20") })];
     expect(monthSummary(rows, TODAY)).toEqual({ income: 9000, spent: 1000, planned: 3000, free: 5000 });
   });
 });

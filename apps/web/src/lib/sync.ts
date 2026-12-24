@@ -1,7 +1,9 @@
 import {
-  buildInstallmentPlan,
+  buildMonthlyInstallmentDates,
   buildRecurringOccurrenceIso,
   buildRecurringTransactionId,
+  descriptionKey,
+  HiddenDescriptionPayloadSchema,
   isRecurringExpenseActiveForMonth,
   MAX_SYNC_EVENTS,
   RecurringExpensePayloadSchema,
@@ -35,6 +37,7 @@ type TransactionInput = {
   installmentId?: string | null;
   installmentNumber?: number | null;
   installmentCount?: number | null;
+  paidAt?: string | null;
 };
 
 type RecurringInput = Omit<RecurringExpensePayload, "id">;
@@ -43,7 +46,7 @@ const seqKey = (walletId: string) => `seq:${walletId}`;
 
 async function queueTransaction(eventType: SyncEventType, input: TransactionPayload) {
   // Valida com a mesma regra do servidor antes de gravar: nada invalido entra na fila.
-  const payload = TransactionPayloadSchema.parse(input);
+  const payload = TransactionPayloadSchema.parse({ ...input, paidAt: input.paidAt ?? null });
   const now = new Date().toISOString();
   await db.transaction("rw", db.transactions, db.outbox, async () => {
     const existing = await db.transactions.get(payload.id);
@@ -57,6 +60,7 @@ async function queueTransaction(eventType: SyncEventType, input: TransactionPayl
       installmentNumber: payload.installmentNumber ?? null,
       installmentCount: payload.installmentCount ?? null,
       deletedAt: payload.deletedAt ?? null,
+      paidAt: payload.paidAt ?? null,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       serverSeq: existing?.serverSeq ?? null
@@ -97,7 +101,8 @@ const toPayload = (row: TransactionLocal): TransactionPayload => ({
   installmentId: row.installmentId,
   installmentNumber: row.installmentNumber,
   installmentCount: row.installmentCount,
-  deletedAt: row.deletedAt
+  deletedAt: row.deletedAt,
+  paidAt: row.paidAt
 });
 
 export async function createTransaction(input: TransactionInput) {
@@ -109,7 +114,7 @@ export async function createTransaction(input: TransactionInput) {
 export async function updateTransaction(row: TransactionLocal, changes: Partial<TransactionInput>) {
   const next = { ...toPayload(row), ...changes, deletedAt: null };
   if (next.type !== TransactionType.EXPENSE) {
-    Object.assign(next, { recurringExpenseId: null, recurringMonth: null, installmentId: null, installmentNumber: null, installmentCount: null });
+    Object.assign(next, { recurringExpenseId: null, recurringMonth: null, installmentId: null, installmentNumber: null, installmentCount: null, paidAt: null });
   }
   await queueTransaction(SyncEventType.TRANSACTION_UPDATED, next);
 }
@@ -122,16 +127,25 @@ export async function restoreTransaction(row: TransactionLocal) {
   await queueTransaction(SyncEventType.TRANSACTION_UPDATED, { ...toPayload(row), deletedAt: null });
 }
 
-/** Compra parcelada: cada parcela ja nasce na data dela, e a soma fecha no centavo. */
+/** `paidAt` nulo desfaz: o gasto volta para as contas a pagar. */
+export async function setPaid(id: string, paidAt: string | null) {
+  const row = await db.transactions.get(id);
+  if (row && !row.deletedAt) await updateTransaction(row, { paidAt });
+}
+
+/**
+ * Compra parcelada: `amountCents` e o valor de cada parcela, e cada uma ja nasce na data dela.
+ * Com `paidAt`, as parcelas que ja venceram entram como pagas; as proximas ficam a pagar.
+ */
 export async function createInstallments(input: TransactionInput, count: number) {
-  const { installmentAmounts, installmentDates } = buildInstallmentPlan({ totalCents: input.amountCents, installmentCount: count, startedAt: input.occurredAt });
+  const today = toDateInput();
   const installmentId = crypto.randomUUID();
   await db.transaction("rw", db.transactions, db.outbox, async () => {
-    for (const [index, amountCents] of installmentAmounts.entries()) {
+    for (const [index, occurredAt] of buildMonthlyInstallmentDates(input.occurredAt, count).entries()) {
       await createTransaction({
         ...input,
-        amountCents,
-        occurredAt: installmentDates[index] ?? input.occurredAt,
+        occurredAt,
+        paidAt: !input.paidAt ? null : index === 0 ? input.paidAt : toDateInput(occurredAt) <= today ? occurredAt : null,
         installmentId,
         installmentNumber: index + 1,
         installmentCount: count
@@ -169,10 +183,10 @@ const recurringTransaction = (recurring: RecurringInput & { id: string }, month:
 });
 
 /** Gasto mensal: guarda a regra e ja lanca o mes escolhido. */
-export async function createRecurringExpense(input: RecurringInput) {
+export async function createRecurringExpense(input: RecurringInput, paidAt: string | null = null) {
   const recurring = { ...input, id: crypto.randomUUID() };
   await queueRecurring(SyncEventType.RECURRING_EXPENSE_CREATED, recurring);
-  await queueTransaction(SyncEventType.TRANSACTION_CREATED, recurringTransaction(recurring, input.startMonth));
+  await queueTransaction(SyncEventType.TRANSACTION_CREATED, { ...recurringTransaction(recurring, input.startMonth), paidAt });
   return recurring.id;
 }
 
@@ -188,11 +202,11 @@ const toRule = (row: RecurringExpenseLocal): RecurringExpensePayload => ({
   archivedAt: row.archivedAt
 });
 
-/** O lancamento deste mes, se ainda nao venceu, acompanha a mudanca. O que ja passou fica como foi. */
+/** O lancamento deste mes, se ainda nao venceu nem foi pago, acompanha a mudanca. O que ja passou fica como foi. */
 async function pendingOccurrence(rule: RecurringExpenseLocal) {
   const month = currentMonth();
   const row = await db.transactions.get(buildRecurringTransactionId(rule.id, month));
-  return row && !row.deletedAt && toDateInput(row.occurredAt) > toDateInput() ? { row, month } : null;
+  return row && !row.deletedAt && !row.paidAt && toDateInput(row.occurredAt) > toDateInput() ? { row, month } : null;
 }
 
 export async function updateRecurringExpense(rule: RecurringExpenseLocal, changes: Pick<RecurringInput, "description" | "amountCents" | "categoryId" | "dayOfMonth">) {
@@ -225,6 +239,20 @@ export async function ensureMonthlyExpenses(walletId: string, month = currentMon
     created += 1;
   }
   return created;
+}
+
+/** Tira da lista de sugestoes. Usar a descricao de novo traz ela de volta. */
+export async function hideDescription(walletId: string, description: string) {
+  const payload = HiddenDescriptionPayloadSchema.parse({ id: crypto.randomUUID(), walletId, description });
+  const key = descriptionKey(payload.description);
+  await db.transaction("rw", db.hiddenDescriptions, db.transactions, db.recurring, db.outbox, async () => {
+    const same = (row: { description: string }) => descriptionKey(row.description) === key;
+    const uses = [...(await db.transactions.where("walletId").equals(walletId).filter(same).toArray()), ...(await db.recurring.where("walletId").equals(walletId).filter(same).toArray())];
+    // O relogio do aparelho pode estar atrasado em relacao ao do servidor, que data os lancamentos.
+    const hiddenAt = uses.reduce((latest, row) => (row.createdAt > latest ? row.createdAt : latest), new Date().toISOString());
+    await db.hiddenDescriptions.put({ walletId, key, hiddenAt });
+    await db.outbox.add({ eventId: crypto.randomUUID(), walletId, entityId: payload.id, eventType: SyncEventType.DESCRIPTION_HIDDEN, payload });
+  });
 }
 
 async function push(walletId: string) {
@@ -263,11 +291,12 @@ async function pull(walletId: string) {
       await setMetadata(seqKey(walletId), "0");
       continue;
     }
-    await db.transaction("rw", db.transactions, db.recurring, db.outbox, db.metadata, async () => {
+    await db.transaction("rw", [db.transactions, db.recurring, db.hiddenDescriptions, db.outbox, db.metadata], async () => {
       // Edicao local ainda na fila vence: a versao do servidor chega depois do proximo envio.
       const waiting = new Set((await db.outbox.where("walletId").equals(walletId).toArray()).map((event) => event.entityId));
       await db.transactions.bulkPut(page.transactions.filter((row) => !waiting.has(row.id)));
       await db.recurring.bulkPut(page.recurringExpenses.filter((row) => !waiting.has(row.id)));
+      await db.hiddenDescriptions.bulkPut(page.hiddenDescriptions);
       await setMetadata(seqKey(walletId), String(page.nextSeq));
     });
     if (!page.hasMore) return;

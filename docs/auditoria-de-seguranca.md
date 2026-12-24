@@ -65,6 +65,6 @@ Referências: OWASP Top 10:2025 e OWASP API Security Top 10:2023. A auditoria le
 1. **PBKDF2 com 50 mil repetições.** O recomendado pela OWASP é 600 mil. O plano gratuito dá 10 ms de processamento por pedido e 50 mil já usa cerca de 7,5 ms. O segredo `AUTH_SECRET`, que não fica no banco, compensa: só com o banco, não dá para testar senhas. No plano pago, aumente `PBKDF2_ITERATIONS` em `apps/api/src/crypto.ts`. As senhas antigas continuam funcionando e passam ao valor novo quando forem trocadas.
 2. **Não há verificação em duas etapas no app.** Use uma senha exclusiva.
 3. **A contagem por minuto fica na memória de cada servidor da Cloudflare.** Um ataque vindo de muitos lugares pode passar dela e gastar a cota diária. Os limites de login ficam no banco e valem para todos. A regra de WAF, com domínio próprio, cobre o restante.
-4. **O texto da notificação mostra o nome do tipo de gasto** ("Mercado passou da meta") na tela bloqueada. Quem não quiser pode ocultar prévias nos ajustes do celular.
+4. **O texto da notificação mostra o nome do tipo de gasto ou da conta** ("Mercado passou da meta", "Aluguel vence hoje") na tela bloqueada, sem valores. Quem não quiser pode ocultar prévias nos ajustes do celular.
 5. **Os dados ficam sem criptografia no aparelho** enquanto a pessoa está conectada, porque o app precisa abrir sem internet. Use bloqueio de tela.
 6. **Segredos antigos.** Se a versão anterior esteve no ar, troque as senhas usadas nela e desligue aquele servidor.

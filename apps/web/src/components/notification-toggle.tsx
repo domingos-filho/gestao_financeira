@@ -5,8 +5,8 @@ import { Button } from "./ui/button";
 import { FormError } from "./ui/field";
 
 const TEXT: Record<NotificationState, string> = {
-  off: "Receba um aviso neste aparelho quando alguém da carteira chegar perto de uma meta ou passar dela.",
-  on: "Este aparelho recebe os avisos de meta.",
+  off: "Receba um aviso neste aparelho quando uma conta estiver para vencer ou atrasada, e quando alguém chegar perto de uma meta ou passar dela.",
+  on: "Este aparelho recebe os avisos de contas e de metas.",
   denied: "As notificações estão bloqueadas para o UniConta. Libere nos ajustes do aparelho e volte aqui.",
   install: "No iPhone, primeiro adicione o app: toque em Compartilhar e em Adicionar à Tela de Início. Depois abra por lá e ative aqui.",
   unsupported: "Este navegador não recebe notificações. Os avisos continuam aparecendo dentro do app."

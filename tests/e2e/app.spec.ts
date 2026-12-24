@@ -28,7 +28,7 @@ async function login(page: Page, who: { email: string; password: string }) {
 async function launch(page: Page, description: string, digits: string, more?: (dialog: Locator) => Promise<void>) {
   await page.getByRole("button", { name: "Novo lançamento" }).first().click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Valor").fill(digits);
+  await dialog.getByLabel("Valor", { exact: true }).fill(digits);
   await dialog.getByLabel("Descrição").fill(description);
   await more?.(dialog);
   await dialog.getByRole("button", { name: "Salvar" }).click();
@@ -79,13 +79,16 @@ test("conta fixa e parcelas aparecem na previsão, e a meta avisa", async ({ pag
   await page.getByRole("link", { name: /Casa/ }).click();
   await launch(page, "Aluguel", "150000", async (dialog) => {
     await dialog.getByText("Conta fixa").click();
+    await expect(dialog.getByLabel("Pago em")).toBeHidden();
+    await dialog.getByText("Já paguei").click();
     await dialog.getByRole("button", { name: "Contas da casa" }).click();
   });
-  await launch(page, "Geladeira", "300000", async (dialog) => {
+  await launch(page, "Geladeira", "100000", async (dialog) => {
     await dialog.getByText("Parcelado").click();
     await dialog.getByLabel("Número de parcelas").fill("3");
-    await expect(dialog.getByText("3 vezes de R$ 1.000,00")).toBeVisible();
+    await expect(dialog.getByText("3 vezes de R$ 1.000,00. Total: R$ 3.000,00")).toBeVisible();
     await dialog.getByRole("button", { name: "Cartão de crédito" }).click();
+    await dialog.getByText("Já paguei").click();
   });
 
   await page.getByRole("link", { name: "Próximos", exact: true }).first().click();
@@ -178,6 +181,67 @@ test("abre e lança sem internet, e envia quando ela volta", async ({ page, cont
   });
   expect(saved).toContain("Pão sem internet");
   expect(saved).toContain("Leite na queda");
+});
+
+test("mostra o que falta pagar, marca com um toque e desfaz", async ({ page }) => {
+  await login(page, admin);
+  await page.goto("/wallets");
+  await page.getByRole("link", { name: /Casa/ }).click();
+  await expect(page.getByText(/^Tudo pago em/)).toBeVisible();
+  await launch(page, "Conta de luz", "18000", async (dialog) => {
+    await expect(dialog.getByLabel("Pago em")).toBeVisible();
+    await dialog.getByText("Falta pagar").click();
+    await expect(dialog.getByLabel("Pago em")).toBeHidden();
+  });
+  await expect(page.getByText("Falta pagar R$ 180,00 até")).toBeVisible();
+  await expect(page.getByText("Vence hoje", { exact: true })).toBeVisible();
+  const pay = page.getByRole("button", { name: "Marcar Conta de luz como pago" }).first();
+  await pay.click();
+  await expect(page.getByText(/^Tudo pago em/)).toBeVisible();
+  await page.getByRole("button", { name: "Desfazer" }).click();
+  await expect(page.getByText("Falta pagar R$ 180,00 até")).toBeVisible();
+
+  await page.getByRole("link", { name: "Lançamentos", exact: true }).first().click();
+  await page.getByText("A pagar", { exact: true }).click();
+  await expect(page.getByText("1 lançamento", { exact: true })).toBeVisible();
+  await pay.click();
+  await expect(page.getByText("Nada encontrado")).toBeVisible();
+  await expect(page.getByText("Tudo sincronizado").first()).toBeVisible();
+});
+
+test("a lista de descrições se forma sozinha e cada item pode ser excluído", async ({ page }) => {
+  await login(page, admin);
+  await page.goto("/wallets");
+  await page.getByRole("link", { name: /Casa/ }).click();
+  const open = async () => {
+    await page.getByRole("button", { name: "Novo lançamento" }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Descrições já usadas" }).click();
+  };
+  const dialog = page.getByRole("dialog");
+  const option = (name: string) => dialog.getByRole("button", { name, exact: true });
+  await open();
+  await expect(option("Aluguel")).toBeVisible();
+  await dialog.getByLabel("Descrição", { exact: true }).fill("conserto");
+  await expect(option("Aluguel")).toBeHidden();
+  await option("Conserto do telhado").click();
+  await expect(dialog.getByLabel("Descrição", { exact: true })).toHaveValue("Conserto do telhado");
+  await expect(dialog.getByRole("button", { name: "Contas da casa" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Fechar" }).click();
+
+  await open();
+  await dialog.getByRole("button", { name: "Excluir Conserto do telhado da lista" }).click();
+  await expect(option("Conserto do telhado")).toBeHidden();
+  await expect(option("Aluguel")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(option("Aluguel")).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await page.getByRole("button", { name: "Fechar" }).click();
+  await expect(page.getByText("Tudo sincronizado").first()).toBeVisible();
+  // Excluir da lista nao mexe no que ja foi lancado, e usar de novo traz de volta.
+  await expect(page.getByText("Conserto do telhado").first()).toBeVisible();
+  await launch(page, "Conserto do telhado", "100");
+  await open();
+  await expect(option("Conserto do telhado")).toBeVisible();
 });
 
 test("sair apaga os dados do aparelho e a sessão deixa de valer", async ({ page, context }) => {

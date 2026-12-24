@@ -76,6 +76,20 @@ export const MIGRATIONS: string[][] = [
       created_at INTEGER NOT NULL) WITHOUT ROWID`,
     "CREATE INDEX push_subscriptions_user ON push_subscriptions(user_id)",
     "CREATE INDEX push_subscriptions_session ON push_subscriptions(session_id)"
+  ],
+  // Pagamento dos gastos e lista de descricoes. Ate aqui o app tratava como pago tudo o que ja tinha vencido;
+  // so as contas fixas e parcelas deste mes ficam para a pessoa confirmar.
+  [
+    "ALTER TABLE transactions ADD COLUMN paid_at TEXT",
+    `UPDATE transactions SET paid_at = occurred_at
+     WHERE type = 'EXPENSE' AND substr(occurred_at, 1, 10) <= date('now', '-3 hours')
+       AND ((recurring_expense_id IS NULL AND installment_id IS NULL) OR substr(occurred_at, 1, 7) < strftime('%Y-%m', 'now', '-3 hours'))`,
+    "CREATE INDEX transactions_unpaid ON transactions(occurred_at) WHERE type = 'EXPENSE' AND deleted_at IS NULL AND paid_at IS NULL",
+    "CREATE INDEX transactions_recurring ON transactions(recurring_expense_id, recurring_month) WHERE recurring_expense_id IS NOT NULL",
+    `CREATE TABLE hidden_descriptions (
+      wallet_id TEXT NOT NULL REFERENCES wallets(id) ON DELETE CASCADE, key TEXT NOT NULL,
+      hidden_at TEXT NOT NULL, server_seq INTEGER NOT NULL, PRIMARY KEY (wallet_id, key)) WITHOUT ROWID`,
+    "CREATE INDEX hidden_descriptions_seq ON hidden_descriptions(wallet_id, server_seq)"
   ]
 ];
 
