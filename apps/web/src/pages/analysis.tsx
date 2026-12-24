@@ -7,7 +7,7 @@ import { MonthPicker } from "@/components/month-picker";
 import { EmptyState, PageHeader, RowsSkeleton } from "@/components/ui/page";
 import { useWallet, useWalletData } from "@/components/wallet-layout";
 import { analyzeMonth, buildInsights, monthlyTotals, type CategoryShare, type Insight, type MonthAnalysis } from "@/lib/analysis";
-import { currentMonth, formatMonth, formatShortDay } from "@/lib/date";
+import { currentMonth, formatMonth, formatShortDay, toDateInput } from "@/lib/date";
 import { formatMoney } from "@/lib/money";
 
 const heading = "px-4 pb-1 pt-4 text-base font-bold sm:px-5";
@@ -98,7 +98,7 @@ export function AnalysisPage() {
           <section className="panel overflow-hidden pb-2">
             <h2 className={heading}>Para onde foi</h2>
             {analysis.previousCents > 0 && <p className="px-4 pb-1 text-xs text-muted sm:px-5">A diferença compara com {analysis.previousLabel}.</p>}
-            <ul>{spent.map((entry) => <CategoryRow key={entry.id} entry={entry} compare={analysis.previousCents > 0} to={`/wallets/${walletId}/transactions?month=${month}&category=${entry.id}`} />)}</ul>
+            <ul>{spent.map((entry) => <CategoryRow key={entry.id} entry={entry} compare={analysis.previousCents > 0} to={`/wallets/${walletId}/transactions?month=${month}&category=${entry.id}${analysis.isCurrent ? `&until=${toDateInput()}` : ""}`} />)}</ul>
           </section>
           <section className="panel overflow-hidden pb-2">
             <h2 className={heading}>Maiores gastos</h2>

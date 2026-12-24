@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, RowsSkeleton } from "@/components/ui/page";
 import { Segmented } from "@/components/ui/segmented";
 import { useWallet, useWalletData } from "@/components/wallet-layout";
 import { NO_CATEGORY } from "@/lib/analysis";
-import { currentMonth } from "@/lib/date";
+import { currentMonth, formatShortDay, toDateInput } from "@/lib/date";
 import { sumSigned } from "@/lib/finance";
 import { formatMoney } from "@/lib/money";
 
@@ -23,6 +23,8 @@ export function TransactionsPage() {
   const [params, setParams] = useSearchParams();
   const [month, setMonth] = useState(() => (/^\d{4}-(0[1-9]|1[0-2])$/.test(params.get("month") ?? "") ? params.get("month")! : currentMonth()));
   const categoryId = params.get("category");
+  // No mes em andamento a analise conta ate hoje; a lista aberta por ela precisa somar o mesmo valor.
+  const until = categoryId && params.get("until")?.startsWith(month) ? params.get("until") : null;
   const [type, setType] = useState<"ALL" | "UNPAID" | TransactionType>("ALL");
   const [search, setSearch] = useState("");
 
@@ -34,6 +36,7 @@ export function TransactionsPage() {
       row.occurredAt.startsWith(month) &&
       (type === "ALL" || (type === "UNPAID" ? row.type === TransactionType.EXPENSE && !row.paidAt : row.type === type)) &&
       (!categoryId || (row.type === TransactionType.EXPENSE && (row.categoryId && names.has(row.categoryId) ? row.categoryId : NO_CATEGORY) === categoryId)) &&
+      (!until || toDateInput(row.occurredAt) <= until) &&
       (!query || plain(`${row.description} ${names.get(row.categoryId ?? "") ?? ""}`).includes(query))
   );
 
@@ -71,7 +74,7 @@ export function TransactionsPage() {
       </div>
       {categoryName && (
         <button type="button" onClick={() => setParams({}, { replace: true })} aria-label={`Tirar o filtro ${categoryName}`} className="mt-3 flex h-11 max-w-full items-center gap-2 rounded bg-action-soft px-3 font-bold text-action">
-          <span className="truncate">{categoryName}</span>
+          <span className="truncate">{categoryName}{until && `, até ${formatShortDay(`${until}T12:00:00`)}`}</span>
           <X className="h-4 w-4 shrink-0" aria-hidden />
         </button>
       )}
