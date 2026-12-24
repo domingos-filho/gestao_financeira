@@ -27,10 +27,11 @@ export function UpcomingList({ items, categories, onOpen, canPay = false }: { it
             <span className="min-w-0 flex-1">
               <span className="block truncate text-base leading-snug">{item.description}</span>
               <span className="block truncate text-xs text-muted">
+                {pays && <strong className="mr-2 text-sm text-ink sm:hidden">{formatMoney(item.amountCents)}</strong>}
                 <When item={item} /> · {kind}
               </span>
             </span>
-            <span className="whitespace-nowrap font-bold">{formatMoney(item.amountCents)}</span>
+            <span className={cn("whitespace-nowrap font-bold", pays && "hidden sm:inline")}>{formatMoney(item.amountCents)}</span>
           </>
         );
         const className = cn("flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left sm:pl-5", pays ? "pr-3" : "pr-4 sm:pr-5");

@@ -6,6 +6,7 @@ Controle de gastos do casal ou da família. Funciona sem internet, sincroniza en
 - **Lançamentos**: gastos e receitas, com contas fixas e compras parceladas.
 - **Próximos**: previsão dos próximos seis meses.
 - **Pagamentos**: cada gasto diz se foi pago e quando. O Início mostra o que falta e o que atrasou, e o celular lembra todo dia às 8h.
+- **Análise**: total por mês, para onde foi o dinheiro, o que mudou em relação ao mês anterior e os maiores gastos.
 - **Metas**: um limite por tipo de gasto, com aviso em 80%, quando as contas marcadas vão fazer passar e quando passar.
 
 ## Publicar

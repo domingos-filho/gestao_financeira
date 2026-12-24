@@ -244,6 +244,28 @@ test("a lista de descrições se forma sozinha e cada item pode ser excluído", 
   await expect(option("Conserto do telhado")).toBeVisible();
 });
 
+test("a análise mostra para onde foi e abre os lançamentos da categoria", async ({ page }) => {
+  await page.setViewportSize({ width: 340, height: 720 });
+  await login(page, admin);
+  await page.goto("/wallets");
+  await page.getByRole("link", { name: /Casa/ }).click();
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  await page.getByRole("link", { name: /Análise de gastos/ }).click();
+  await expect(page.getByText(/^Gastos em .+, até hoje$/)).toBeVisible();
+  await expect(page.getByText(/^Contas fixas e parcelas: \d+% dos gastos$/)).toBeVisible();
+  expect(await fits()).toBe(true);
+  await page.getByRole("link", { name: /^Cartão de crédito: R\$/ }).click();
+  await expect(page.getByText("1 lançamento", { exact: true })).toBeVisible();
+  await expect(page.getByText("Geladeira")).toBeVisible();
+  expect(await fits()).toBe(true);
+  await page.getByRole("button", { name: "Tirar o filtro Cartão de crédito" }).click();
+  await expect(page.getByText("Aluguel")).toBeVisible();
+  expect(await fits()).toBe(true);
+  await page.getByRole("link", { name: "Análise de gastos" }).click();
+  await page.getByRole("button", { name: "Mês anterior" }).click();
+  await expect(page.getByText("Nenhum gasto neste período")).toBeVisible();
+});
+
 test("sair apaga os dados do aparelho e a sessão deixa de valer", async ({ page, context }) => {
   await login(page, admin);
   const cookies = await context.cookies();
