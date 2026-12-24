@@ -74,6 +74,15 @@ describe("lembrete diario", () => {
     expect(sent).not.toContain(home.endpoint);
   });
 
+  it("nao deixa ninguem de fora quando outra carteira tem muitas contas atrasadas", async () => {
+    const busy = await setup("Cheia");
+    const quiet = await setup("Tranquila");
+    for (let page = 0; page < 3; page += 1) await push(admin, busy.wallet.id, Array.from({ length: 100 }, () => transactionEvent(busy.wallet, { occurredAt: at(-30) })));
+    await push(admin, quiet.wallet.id, [transactionEvent(quiet.wallet, { occurredAt: at(0) })]);
+    await daily();
+    expect(sent).toContain(quiet.endpoint);
+  });
+
   it("lembra a conta fixa mesmo que ninguem tenha aberto o app neste mes", async () => {
     const { wallet, message, endpoint } = await setup("Fechado");
     const id = uuid();
@@ -105,6 +114,18 @@ describe("lista de descricoes", () => {
     expect((await pull(partner, wallet.id)).body.nextSeq).toBe(body.nextSeq);
     expect((await push(partner, wallet.id, [hide(other.id)])).body.rejected).toMatchObject([{ reason: "WALLET_MISMATCH" }]);
     expect((await pull(admin, other.id)).body.hiddenDescriptions).toEqual([]);
+  });
+});
+
+describe("descricao excluida e usada de novo na mesma fila", () => {
+  it("vale a ordem em que a pessoa fez, e a repeticao automatica nao conta como uso", async () => {
+    const { wallet } = await setup("Ordem");
+    const hide = () => ({ eventId: uuid(), eventType: "DESCRIPTION_HIDDEN", payload: { id: uuid(), walletId: wallet.id, description: "Feira" } });
+    const hidden = async () => (await pull(admin, wallet.id)).body.hiddenDescriptions.map((entry) => entry.key);
+    await push(admin, wallet.id, [hide(), transactionEvent(wallet, { description: "Feira" })]);
+    expect(await hidden()).toEqual([]);
+    await push(admin, wallet.id, [transactionEvent(wallet, { description: "Feira" }), hide(), transactionEvent(wallet, { description: "Feira", recurringExpenseId: uuid(), recurringMonth: "2026-12" })]);
+    expect(await hidden()).toEqual(["feira"]);
   });
 });
 

@@ -17,7 +17,7 @@ export async function pendingBills(db: D1Database, today: string, userId: string
       .prepare(
         `SELECT wallet_id AS walletId, description, substr(occurred_at, 1, 10) AS day FROM transactions
          WHERE type = 'EXPENSE' AND deleted_at IS NULL AND paid_at IS NULL AND occurred_at < ?2 AND ${allowed("wallet_id")}
-         ORDER BY occurred_at LIMIT 200`
+         ORDER BY occurred_at`
       )
       .bind(userId, shiftDay(today, 2)),
     // Conta fixa do mes que ninguem lancou ainda: o lancamento so nasce quando alguem abre o app.
@@ -26,8 +26,7 @@ export async function pendingBills(db: D1Database, today: string, userId: string
         .prepare(
           `SELECT r.wallet_id AS walletId, r.description, r.day_of_month AS dayOfMonth FROM recurring_expenses r
            WHERE r.start_month <= ?2 AND (r.archived_at IS NULL OR substr(r.archived_at, 1, 7) > ?2) AND ${allowed("r.wallet_id")}
-             AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.recurring_expense_id = r.id AND t.recurring_month = ?2)
-           LIMIT 200`
+             AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.recurring_expense_id = r.id AND t.recurring_month = ?2)`
         )
         .bind(userId, month)
     )

@@ -146,6 +146,9 @@ sync.post("/push", async (c) => {
     appliedCount += 1;
     // Criar algo que ja existe nao faz nada: dois aparelhos podem gerar a mesma parcela mensal.
     if (isCreateEvent(event.eventType) && (owner || target.has(id))) continue;
+    // Excluiu da lista e usou de novo na mesma fila: o uso veio depois, entao a descricao fica.
+    const repeated = event.kind === "transaction" && Boolean(event.payload.recurringExpenseId);
+    if (isCreateEvent(event.eventType) && !repeated) hidden.delete(descriptionKey(event.payload.description));
 
     position += 1;
     if (event.kind === "transaction") {
